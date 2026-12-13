@@ -6,7 +6,7 @@
 //  Panelist — Strongly Typed Grafana Dashboards
 //  https://github.com/prisma-risk/panelist
 //
-//  Copyright (c) 2026 Prisma Risk
+//  Copyright (c) 2026 PrismaRisk Inc.
 //
 //  Licensed under the Apache License, Version 2.0 (the "License");
 //  you may not use this file except in compliance with the License.

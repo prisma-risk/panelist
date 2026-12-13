@@ -20,6 +20,7 @@ EXCLUDED_DIR_NAMES = frozenset({"target", ".git", ".venv", "node_modules"})
 HEADER_PATH = Path(__file__).resolve().parent / "header.txt"
 EXISTING_HEADER_SIGNATURES = (
     "Prisma Risk",
+    "PrismaRisk Inc.",
     "SPDX-License-Identifier: Apache-2.0",
 )
 
