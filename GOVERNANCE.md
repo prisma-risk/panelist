@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 # Governance
 
-Panelist is an Apache-2.0 project maintained by Prisma Risk.
+Panelist is an Apache-2.0 project maintained by PrismaRisk.
 
 During incubation, Sebastian Thiebaud (`@sebastianthiebaud`) is the lead
 maintainer and final decision maker for design, merge, release, security, and
