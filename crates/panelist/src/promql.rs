@@ -255,10 +255,28 @@ impl Selector {
     }
 }
 
+// PromQL treats these as modifiers or floating point literals even when
+// the name otherwise fits the classic identifier grammar.
+fn reserved_metric(name: &str) -> bool {
+    [
+        "on",
+        "bool",
+        "ignoring",
+        "group_left",
+        "group_right",
+        "NaN",
+        "Inf",
+    ]
+    .iter()
+    .any(|word| name.eq_ignore_ascii_case(word))
+}
+
 impl Display for Selector {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         let metric = self.metric.as_deref();
-        let bare_metric = metric.filter(|name| renders_bare(name, is_metric_name(name.as_bytes())));
+        let bare_metric = metric.filter(|name| {
+            !reserved_metric(name) && renders_bare(name, is_metric_name(name.as_bytes()))
+        });
         if let Some(name) = bare_metric {
             f.write_str(name)?;
             if self.matchers.matchers.is_empty() {
@@ -271,6 +289,9 @@ impl Display for Selector {
         if let Some(name) = metric
             && bare_metric.is_none()
         {
+            if reserved_metric(name) {
+                f.write_str("__name__=")?;
+            }
             write_quoted(f, name)?;
             first = false;
         }

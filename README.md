@@ -623,12 +623,19 @@ let dashboard = Dashboard::new("Operations")
 # let _ = dashboard;
 ```
 
+When using `DataLink::keep_time(true)` and `include_vars(true)` with a URL such
+as `/d/detail?view=1#traffic`, both parameters appear before `#traffic`.
+
 ## Automatic layout
 
 Grafana dashboards use 24 columns. Panelist places panels from left to right,
 wraps before a panel would exceed column 24, and advances following rows below
 the tallest panel on each line. Defaults are visualization-specific; use
 `.width()`, `.height()`, or `width:`/`height:` in the DSL to adjust them.
+
+Automatic layout reports `ValidationError::LayoutOverflow` if the next row or
+panel would start below grid coordinate 65,535. Split an oversized dashboard
+or reduce panel heights to bring the positions back into range.
 
 An explicit `GridPos` remains available for unusual layouts:
 
@@ -718,6 +725,9 @@ let dashboard = dashboard! {
 ```
 
 ### Composing PromQL
+
+`Selector::metric("on")` renders as `{__name__="on"}`. This also handles other
+PromQL modifiers and numeric literals such as `bool`, `NaN` and `Inf`.
 
 Expressions stay plain strings, but two parts of them are painful to splice with `format!`: label selectors, whose braces must be doubled, and legend formats, where Grafana's `{{label}}` becomes `{{{{label}}}}`. `Selector` and `legend!` take care of both:
 
