@@ -107,9 +107,7 @@ pub(crate) fn normalize_row(resolved: &ResolvedRow<'_>, panels: Vec<GrafanaPanel
 /// through `super::field::normalize_field_config`.
 pub(crate) fn normalize_panel(resolved: &ResolvedPanel<'_>) -> GrafanaPanel {
     let panel = resolved.panel;
-    let mut options = default_panel_options(panel);
-    options.extend(typed_panel_options(&panel.kind_options));
-    options.extend(panel.raw_options.clone());
+    let options = panel_options(panel);
     let query_options = &panel.query_options;
     // Grafana saves `repeatDirection` with every repeat, and `maxPerRow` only for a horizontal one.
     let (repeat_direction, max_per_row) = match &panel.repeat {
@@ -155,6 +153,13 @@ pub(crate) fn normalize_panel(resolved: &ResolvedPanel<'_>) -> GrafanaPanel {
         panels: Vec::new(),
         extra: panel.extra.clone(),
     }
+}
+
+pub(super) fn panel_options(panel: &Panel) -> BTreeMap<String, Value> {
+    let mut options = default_panel_options(panel);
+    options.extend(typed_panel_options(&panel.kind_options));
+    options.extend(panel.raw_options.clone());
+    options
 }
 
 pub(crate) fn default_panel_options(panel: &Panel) -> BTreeMap<String, Value> {

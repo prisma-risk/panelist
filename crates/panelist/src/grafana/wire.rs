@@ -180,6 +180,14 @@ pub(crate) struct GrafanaTarget {
     pub(crate) ref_id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) datasource: Option<DataSource>,
+    #[serde(flatten)]
+    pub(crate) spec: QuerySpec,
+}
+
+/// Plugin fields shared by both models. Only Classic places visibility inline.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct QuerySpec {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) expr: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -192,7 +200,8 @@ pub(crate) struct GrafanaTarget {
     pub(crate) instant: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) range: Option<bool>,
-    pub(crate) hide: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) hide: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) interval: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -242,7 +251,7 @@ impl NormalizedDashboard {
     }
 }
 
-fn sort_map(map: &mut BTreeMap<String, Value>) {
+pub(super) fn sort_map(map: &mut BTreeMap<String, Value>) {
     map.values_mut().for_each(Value::sort_all_objects);
 }
 
@@ -253,22 +262,28 @@ impl GrafanaPanel {
             sort_map(options);
         }
         for target in &mut self.targets {
-            sort_map(&mut target.extra);
+            sort_map(&mut target.spec.extra);
         }
         if let Some(config) = &mut self.field_config {
-            sort_map(&mut config.defaults);
-            for item in &mut config.overrides {
-                if let Some(options) = &mut item.matcher.options {
-                    options.sort_all_objects();
-                }
-                for property in &mut item.properties {
-                    property.value.sort_all_objects();
-                }
-            }
+            config.sort_objects();
         }
         self.transformations
             .iter_mut()
             .for_each(Value::sort_all_objects);
         self.panels.iter_mut().for_each(Self::sort_objects);
+    }
+}
+
+impl GrafanaFieldConfig {
+    pub(super) fn sort_objects(&mut self) {
+        sort_map(&mut self.defaults);
+        for item in &mut self.overrides {
+            if let Some(options) = &mut item.matcher.options {
+                options.sort_all_objects();
+            }
+            for property in &mut item.properties {
+                property.value.sort_all_objects();
+            }
+        }
     }
 }

@@ -63,27 +63,8 @@ fn built_in_value(built_in: &BuiltInAnnotation) -> Value {
 fn annotation_value(annotation: &Annotation, default_datasource: Option<&DataSource>) -> Value {
     let (common, mut object) = match annotation {
         Annotation::Prometheus(prometheus) => {
-            let mut object = Map::new();
-            let mut target = Map::new();
-            target.insert("expr".to_owned(), json!(prometheus.expr));
-            if let Some(step) = &prometheus.step {
-                target.insert("interval".to_owned(), json!(step));
-            }
-            target.insert("refId".to_owned(), json!("Anno"));
+            let (target, mut object) = prometheus_parts(prometheus);
             object.insert("target".to_owned(), Value::Object(target));
-            if let Some(format) = &prometheus.title_format {
-                object.insert("titleFormat".to_owned(), json!(format));
-            }
-            if let Some(format) = &prometheus.text_format {
-                object.insert("textFormat".to_owned(), json!(format));
-            }
-            if !prometheus.tag_keys.is_empty() {
-                // Grafana splits this on commas, with no trimming.
-                object.insert("tagKeys".to_owned(), json!(prometheus.tag_keys.join(",")));
-            }
-            if prometheus.use_value_for_time {
-                object.insert("useValueForTime".to_owned(), json!(true));
-            }
             (&prometheus.common, object)
         }
         Annotation::Raw(raw) => (&raw.common, Map::new()),
@@ -113,4 +94,30 @@ fn common_value(
     output.insert("hide".to_owned(), json!(common.hide));
     output.insert("iconColor".to_owned(), json!(color(&common.icon_color)));
     output
+}
+
+pub(super) fn prometheus_parts(
+    prometheus: &crate::PrometheusAnnotation,
+) -> (Map<String, Value>, Map<String, Value>) {
+    let mut object = Map::new();
+    let mut target = Map::new();
+    target.insert("expr".to_owned(), json!(prometheus.expr));
+    if let Some(step) = &prometheus.step {
+        target.insert("interval".to_owned(), json!(step));
+    }
+    target.insert("refId".to_owned(), json!("Anno"));
+    if let Some(format) = &prometheus.title_format {
+        object.insert("titleFormat".to_owned(), json!(format));
+    }
+    if let Some(format) = &prometheus.text_format {
+        object.insert("textFormat".to_owned(), json!(format));
+    }
+    if !prometheus.tag_keys.is_empty() {
+        // Grafana splits this on commas, with no trimming.
+        object.insert("tagKeys".to_owned(), json!(prometheus.tag_keys.join(",")));
+    }
+    if prometheus.use_value_for_time {
+        object.insert("useValueForTime".to_owned(), json!(true));
+    }
+    (target, object)
 }

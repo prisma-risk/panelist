@@ -93,57 +93,64 @@ pub(crate) fn query_field_overrides(queries: &[ResolvedQuery<'_>]) -> Vec<FieldO
 pub(crate) fn normalize_targets(queries: &[ResolvedQuery<'_>]) -> Vec<GrafanaTarget> {
     queries
         .iter()
-        .map(|resolved| {
-            let query = resolved.query();
-            let options = query.options();
-            // Wire states per evaluation, for Prometheus-style targets:
-            //   unset    no `instant`, no `range` (the datasource default)
-            //   Range    `range: true`
-            //   Instant  `instant: true, range: false`
-            //   Both     `instant: true, range: true`
-            let (instant, range) = match options.query_type {
-                None => (false, None),
-                Some(QueryType::Range) => (false, Some(true)),
-                Some(QueryType::Instant) => (true, Some(false)),
-                Some(QueryType::Both) => (true, Some(true)),
-            };
-            // Loki reads `queryType` and has no combined mode; validation rejects `Both` on a Loki query before it gets here.
-            let query_type = match query {
-                Query::Loki(_) => Some(if instant { "instant" } else { "range" }),
-                Query::Prometheus(_) | Query::Raw(_) | Query::Dashboard(_) => None,
-            };
-
-            GrafanaTarget {
-                ref_id: resolved.ref_id().to_owned(),
-                datasource: resolved.datasource().cloned(),
-                expr: query.expression().map(ToOwned::to_owned),
-                format: query.prometheus_format().map(|format| match format {
-                    PrometheusFormat::TimeSeries => "time_series",
-                    PrometheusFormat::Table => "table",
-                    PrometheusFormat::Heatmap => "heatmap",
-                }),
-                editor_mode: options.editor_mode.map(crate::QueryEditorMode::as_grafana),
-                legend_format: options.legend_format.clone(),
-                instant,
-                range,
-                hide: options.hidden,
-                interval: options.interval.clone(),
-                query_type,
-                extra: match query {
-                    Query::Dashboard(shared) => {
-                        let mut fields = std::collections::BTreeMap::new();
-                        fields.insert(
-                            "panelId".to_owned(),
-                            serde_json::json!(resolved.source_panel_id()),
-                        );
-                        if shared.with_transforms {
-                            fields.insert("withTransforms".to_owned(), true.into());
-                        }
-                        fields
-                    }
-                    _ => query.raw_extra().cloned().unwrap_or_default(),
-                },
-            }
+        .map(|resolved| GrafanaTarget {
+            ref_id: resolved.ref_id().to_owned(),
+            datasource: resolved.datasource().cloned(),
+            spec: query_spec(resolved, Some(resolved.hidden())),
         })
         .collect()
+}
+
+pub(super) fn query_spec(
+    resolved: &ResolvedQuery<'_>,
+    hide: Option<bool>,
+) -> super::wire::QuerySpec {
+    let query = resolved.query();
+    let options = query.options();
+    // Wire states per evaluation, for Prometheus-style targets:
+    //   unset    no `instant`, no `range` (the datasource default)
+    //   Range    `range: true`
+    //   Instant  `instant: true, range: false`
+    //   Both     `instant: true, range: true`
+    let (instant, range) = match options.query_type {
+        None => (false, None),
+        Some(QueryType::Range) => (false, Some(true)),
+        Some(QueryType::Instant) => (true, Some(false)),
+        Some(QueryType::Both) => (true, Some(true)),
+    };
+    // Loki reads `queryType` and has no combined mode; validation rejects `Both` on a Loki query before it gets here.
+    let query_type = match query {
+        Query::Loki(_) => Some(if instant { "instant" } else { "range" }),
+        Query::Prometheus(_) | Query::Raw(_) | Query::Dashboard(_) => None,
+    };
+
+    super::wire::QuerySpec {
+        expr: query.expression().map(ToOwned::to_owned),
+        format: query.prometheus_format().map(|format| match format {
+            PrometheusFormat::TimeSeries => "time_series",
+            PrometheusFormat::Table => "table",
+            PrometheusFormat::Heatmap => "heatmap",
+        }),
+        editor_mode: options.editor_mode.map(crate::QueryEditorMode::as_grafana),
+        legend_format: options.legend_format.clone(),
+        instant,
+        range,
+        hide,
+        interval: options.interval.clone(),
+        query_type,
+        extra: match query {
+            Query::Dashboard(shared) => {
+                let mut fields = std::collections::BTreeMap::new();
+                fields.insert(
+                    "panelId".to_owned(),
+                    serde_json::json!(resolved.source_panel_id()),
+                );
+                if shared.with_transforms {
+                    fields.insert("withTransforms".to_owned(), true.into());
+                }
+                fields
+            }
+            _ => query.raw_extra().cloned().unwrap_or_default(),
+        },
+    }
 }

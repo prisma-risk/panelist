@@ -21,11 +21,11 @@
 //  limitations under the License.
 //
 
-use std::collections::BTreeMap;
-
-use crate::{Dashboard, ValidationErrors, resolved::ResolvedItem};
+use crate::{Dashboard, GrafanaFormat, ValidationError, ValidationErrors, target::V2Profile};
+use serde::Serialize;
 
 mod annotation;
+mod classic;
 mod field;
 mod layout;
 mod link;
@@ -35,6 +35,7 @@ mod references;
 mod resolve;
 mod shared;
 mod transform;
+mod v2;
 mod validate;
 mod validate_options;
 mod variable;
@@ -44,67 +45,53 @@ mod wire;
 pub(crate) use query::effective_ref_ids;
 pub(crate) use references::variable_references;
 pub(crate) use resolve::resolve;
-pub(crate) use wire::NormalizedDashboard;
 
-use panel::{normalize_panel, normalize_row};
-use variable::normalize_variable;
-use wire::{GrafanaAnnotations, GrafanaLink, GrafanaTemplating, GrafanaTimeRange};
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Backend {
+    Classic,
+    V2(V2Profile),
+}
 
-pub(crate) fn normalize(dashboard: &Dashboard) -> Result<NormalizedDashboard, ValidationErrors> {
-    let resolved = resolve(dashboard)?;
-    let mut panels = Vec::new();
-
-    for item in resolved.items() {
-        match item {
-            ResolvedItem::Panel(panel) => panels.push(normalize_panel(panel)),
-            ResolvedItem::Row(row) => {
-                let row_panels = row.panels().iter().map(normalize_panel);
-                // Grafana Classic nests a collapsed row's panels inside the row object and lists an expanded row's panels after it.
-                if row.collapsed() {
-                    panels.push(normalize_row(row, row_panels.collect()));
-                } else {
-                    panels.push(normalize_row(row, Vec::new()));
-                    panels.extend(row_panels);
+impl Backend {
+    fn select(dashboard: &Dashboard) -> Result<Self, ValidationErrors> {
+        match dashboard.format {
+            GrafanaFormat::Classic => {
+                if dashboard.layout.is_some() {
+                    return Err(ValidationErrors(vec![
+                        ValidationError::IncompatibleProperty {
+                            object: dashboard.title.clone(),
+                            property: "v2_layout".into(),
+                            format: dashboard.format,
+                        },
+                    ]));
                 }
+                Ok(Self::Classic)
+            }
+            GrafanaFormat::V2 => {
+                let profile = dashboard.target.profile().v2.ok_or_else(|| {
+                    ValidationErrors(vec![ValidationError::UnsupportedFormat {
+                        target: dashboard.target,
+                        format: dashboard.format,
+                    }])
+                })?;
+                v2::validate(dashboard)?;
+                Ok(Self::V2(profile))
             }
         }
     }
+}
 
-    let mut normalized = NormalizedDashboard {
-        id: None,
-        uid: dashboard.uid.clone(),
-        title: dashboard.title.clone(),
-        description: dashboard.description.clone(),
-        tags: dashboard.tags.clone(),
-        timezone: dashboard.timezone.clone(),
-        editable: dashboard.editable,
-        graph_tooltip: dashboard.cursor_sync.as_grafana(),
-        panels,
-        time: GrafanaTimeRange {
-            from: dashboard.time.from.clone(),
-            to: dashboard.time.to.clone(),
-        },
-        timepicker: BTreeMap::new(),
-        templating: GrafanaTemplating {
-            list: dashboard
-                .variables
-                .iter()
-                .map(|variable| normalize_variable(variable, dashboard.datasource.as_ref()))
-                .collect(),
-        },
-        annotations: GrafanaAnnotations {
-            list: annotation::normalize_annotations(
-                dashboard.built_in_annotation.as_ref(),
-                &dashboard.annotations,
-                dashboard.datasource.as_ref(),
-            ),
-        },
-        refresh: dashboard.refresh.clone(),
-        schema_version: dashboard.effective_schema_version(),
-        version: dashboard.version,
-        links: dashboard.links.iter().map(GrafanaLink::from).collect(),
-        extra: dashboard.extra.clone(),
-    };
-    normalized.sort_objects();
-    Ok(normalized)
+#[derive(Serialize)]
+#[serde(untagged)]
+enum Document<'a> {
+    Classic(wire::NormalizedDashboard),
+    V2(v2::Resource<'a>),
+}
+
+pub(crate) fn normalize(dashboard: &Dashboard) -> Result<impl Serialize + '_, ValidationErrors> {
+    let resolved = resolve(dashboard)?;
+    Ok(match resolved.backend {
+        Backend::Classic => Document::Classic(classic::lower(&resolved)),
+        Backend::V2(profile) => Document::V2(v2::lower(&resolved, profile)),
+    })
 }

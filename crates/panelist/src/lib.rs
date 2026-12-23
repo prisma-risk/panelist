@@ -50,7 +50,11 @@
 //! # Ok::<(), panelist::Error>(())
 //! ```
 //!
-//! [`Dashboard::resolve`] returns a read-only [`ResolvedDashboard`] with every panel ID, query reference ID, grid position, and inherited datasource filled in, so tests and lints can check dashboard invariants without parsing the JSON back.
+//! [GrafanaTarget] selects a release line. [GrafanaFormat] defaults to Classic.
+//! Select [GrafanaFormat::V2] for named Grafana 13 resources, and see [mod@v2]
+//! for tabbed layouts, responsive grids and conditional rendering.
+//!
+//! [`Dashboard::resolve`] returns a read-only [`ResolvedDashboard`] with panel IDs, query reference IDs, fixed positions and inherited datasources, so tests and lints can check dashboard invariants without parsing the JSON back.
 
 mod annotation;
 mod dashboard;
@@ -70,6 +74,7 @@ mod resolved;
 mod table;
 mod target;
 mod transformation;
+pub mod v2;
 mod validation;
 mod variable;
 mod visualization;
@@ -105,7 +110,7 @@ pub use table::{
     CellBackgroundMode, CellValueDisplay, ColoredBackgroundCell, GaugeCell, SparklineCell,
     TableCell, TableCellType,
 };
-pub use target::GrafanaTarget;
+pub use target::{GrafanaFormat, GrafanaTarget};
 pub use transformation::{
     JoinByField, JoinMode, LabelsToFields, LabelsToFieldsMode, OrganizeFields, RawTransformation,
     RenameByRegex, SortBy, TimeSeriesToTable, Transformation,
@@ -126,6 +131,11 @@ pub use visualization::{
 #[doc = include_str!("../../../README.md")]
 struct ReadmeDoctests;
 
+/// Compiles and runs the migration and layout examples in the V2 guide.
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/grafana-v2.md")]
+struct V2Doctests;
+
 #[doc(hidden)]
 pub mod __private {
     pub use crate::promql::{check_legend, render_legend};
@@ -141,18 +151,18 @@ pub mod prelude {
         CellBackgroundMode, CellValueDisplay, Color, ColorScheme, ColoredBackgroundCell, Column,
         ConstantVariable, ContinuousPalette, Currency, CustomVariable, Dashboard,
         DashboardCursorSync, DashboardLink, DataLink, DataLinkVariable, DataSource,
-        DataSourceVariable, FieldConfig, FieldOverride, Gauge, GaugeCell, GrafanaTarget, GridPos,
-        Heatmap, HeatmapColorMode, HeatmapColorScheme, JoinByField, JoinMode, KeyedTable,
-        LabelsToFields, LabelsToFieldsMode, Legend, LegendMode, LegendPlacement, LineInterpolation,
-        LokiQuery, Matchers, OrganizeFields, Orientation, OverrideMatcher, OverrideProperty, Panel,
-        PanelIds, PanelKind, PointVisibility, PrometheusAnnotation, PrometheusFormat,
-        PrometheusQuery, Query, QueryEditorMode, QueryType, QueryVariable, RangeSelector,
-        RawAnnotation, RawPanel, RawQuery, RawTransformation, ReduceOptions, Reducer,
-        RenameByRegex, Repeat, Row, Selector, SortBy, SortDirection, SparklineCell, SpecialValue,
-        Stacking, StackingMode, Stat, StatColorMode, StatGraphMode, Table, TableCell,
-        TableCellType, Text, TextMode, ThresholdMode, Thresholds, TimeRange, TimeSeriesToTable,
-        Timeseries, Tooltip, TooltipMode, TooltipSort, Transformation, Unit, ValueMapping,
-        Variable, VariableBuilder, VariableRefresh, VariableSelection, VariableSort,
+        DataSourceVariable, FieldConfig, FieldOverride, Gauge, GaugeCell, GrafanaFormat,
+        GrafanaTarget, GridPos, Heatmap, HeatmapColorMode, HeatmapColorScheme, JoinByField,
+        JoinMode, KeyedTable, LabelsToFields, LabelsToFieldsMode, Legend, LegendMode,
+        LegendPlacement, LineInterpolation, LokiQuery, Matchers, OrganizeFields, Orientation,
+        OverrideMatcher, OverrideProperty, Panel, PanelIds, PanelKind, PointVisibility,
+        PrometheusAnnotation, PrometheusFormat, PrometheusQuery, Query, QueryEditorMode, QueryType,
+        QueryVariable, RangeSelector, RawAnnotation, RawPanel, RawQuery, RawTransformation,
+        ReduceOptions, Reducer, RenameByRegex, Repeat, Row, Selector, SortBy, SortDirection,
+        SparklineCell, SpecialValue, Stacking, StackingMode, Stat, StatColorMode, StatGraphMode,
+        Table, TableCell, TableCellType, Text, TextMode, ThresholdMode, Thresholds, TimeRange,
+        TimeSeriesToTable, Timeseries, Tooltip, TooltipMode, TooltipSort, Transformation, Unit,
+        ValueMapping, Variable, VariableBuilder, VariableRefresh, VariableSelection, VariableSort,
         VariableVisibility, dashboard, legend, loki, loki_query, prometheus, promql,
     };
 }

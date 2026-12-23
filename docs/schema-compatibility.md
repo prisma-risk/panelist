@@ -1,13 +1,10 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 # Grafana schema compatibility
 
-Panelist emits the Grafana Classic dashboard JSON model, at the schema version of the [Grafana target](#grafana-targets) the dashboard is written for. The choice of Classic is a compatibility boundary, not an attempt to claim that Classic is Grafana's newest schema.
-
-Grafana 13 makes the V2 resource model and dynamic layouts generally available.
-Grafana nevertheless continues to import and export Classic dashboards, and
-its provisioning documentation explicitly supports Classic files. Classic is
-also the model with numeric panel IDs, row panels, targets, and a 24-column
-`gridPos`, which are the behaviors Panelist automates.
+Panelist defaults to Classic and supports opt-in [V2 resources](grafana-v2.md)
+on Grafana 13. The target selects the server release. The format selects the
+JSON model. Choose Classic for existing file consumers and Grafana 11.5.
+Choose V2 for resource APIs, tabs, responsive grids and conditional rendering.
 
 Primary references:
 
@@ -15,7 +12,7 @@ Primary references:
 - [Grafana dashboard HTTP API](https://grafana.com/docs/grafana/latest/developer-resources/api-reference/http-api/dashboard/)
 - [Grafana dashboard provisioning](https://grafana.com/docs/grafana/latest/administration/provisioning/)
 - [Grafana Foundation SDK](https://github.com/grafana/grafana-foundation-sdk)
-- [Grafana V2 dashboard schema source](https://github.com/grafana/grafana/blob/main/apps/dashboard/pkg/apis/dashboard/v2/dashboard_spec.cue)
+- [Grafana V2 dashboard schema source](https://github.com/grafana/grafana/blob/v13.0.2/apps/dashboard/pkg/apis/dashboard/v2/dashboard_spec.cue)
 
 The Foundation SDK is a naming and schema reference. It currently publishes
 builders for Go, TypeScript, Python, Java, and PHP, but not Rust. Panelist does
@@ -24,7 +21,7 @@ API, deterministic layout, and Rust-native composition.
 
 ## Grafana targets
 
-`GrafanaTarget` names the Grafana release line a dashboard is written for. It chooses the emitted `schemaVersion`, and it is the single place where a wire difference between Grafana releases is gated.
+`GrafanaTarget` names the Grafana release line a dashboard is written for. Its release profile specifies the Classic schema and the available V2 API and query versions. Check `target.supports(format)` before exporting for a fleet.
 
 The schema version matters because Grafana runs every Classic migration newer than a dashboard's stored `schemaVersion` each time it loads that dashboard, and writes the migrated version back on save. Emitting a version older than the running Grafana's current one makes Grafana rewrite the dashboard, so its export no longer matches the committed file. Emitting a newer one tells Grafana to skip migrations: an older Grafana relabels the dashboard with its own current version and runs nothing.
 
@@ -37,7 +34,7 @@ Each target's number is `DASHBOARD_SCHEMA_VERSION` in [`public/app/features/dash
 
 The same constant at the release tags in between, read on 2026-10-17: 11.0.0 has 39; 11.4.0 and 11.5.2 have 40; 11.6.0, 12.0.0 and 12.1.0 have 41; 12.2.0, 12.3.0, 12.4.0 and 13.0.2 have 42. Two migrations separate 40 from 42. Version 41 deletes the legacy `timepicker.time_options` key, which Panelist never emits. Version 42 makes every `custom.hideFrom` override with `viz: true` also set `tooltip: true`; Panelist has no typed `hideFrom`, so the only way to emit one is a raw override, and at 42 Grafana takes that value as written. Grafana 13's migrator calls 42 the final Classic version: new migrations go into panel plugins instead.
 
-For everything Panelist emits today, the two targets differ only in `schemaVersion`. The goldens rendered for each target are byte-identical apart from that line, and a golden test enforces it, so a future gate has to be listed there on purpose.
+For Classic dashboards, the two targets differ only in `schemaVersion`. The goldens rendered for each target are byte-identical apart from that line, and a golden test enforces it, so a future gate has to be listed there on purpose.
 
 `Dashboard::schema_version(N)` stays as an escape hatch for releases no target covers, such as 11.6 through 12.1. It overrides only the number; every other property is still shaped for the target.
 
@@ -50,19 +47,24 @@ serialization pass:
 2. reserves explicit IDs and assigns the missing ones, positionally or from a stable hash of each panel's identity,
 3. assigns missing target refs in `A`, `B`, … order,
 4. resolves dashboard, panel, and query datasource inheritance,
-5. lays panels out in deterministic 24-column rows,
+5. places panels in deterministic fixed grids or resolves responsive tile references,
 6. converts semantic units, thresholds, legends, fields, variables, and links,
 7. serializes ordered maps and structs to stable JSON.
 
-Steps 1 to 5 form one resolution pass. Its result is public as the read-only `ResolvedDashboard` from `Dashboard::resolve`, and serialization lowers that same value, so what callers inspect is what Grafana receives. `ResolvedDashboard` pairs resolved facts with authored typed values, never with wire structs, so exposing it does not freeze the wire model. Grid positions are the one Classic-specific fact in it.
+Steps 1 to 5 form one resolution pass. Its result is public as the read-only `ResolvedDashboard` from `Dashboard::resolve`, and serialization lowers that same value, so what callers inspect is what Grafana receives. `ResolvedDashboard` pairs resolved facts with authored typed values, never with wire structs, so exposing it does not freeze the wire model. Fixed positions are local to each V2 grid. Responsive tiles return `None` from `fixed_grid_pos()`.
 
 Struct fields retain their declared order. Dynamic object keys, including raw
 plugin options inside arrays, are sorted recursively before serialization.
 Array order is significant for panels, targets and overrides. CI compares the
 same golden bytes with the default serde_json map and with `preserve_order`.
 
-This boundary permits a future `GrafanaV2` output target to share the public
-builders while replacing only layout normalization and the wire model.
+The release profile in `target.rs` selects a supported backend before resolution.
+`grafana/classic.rs` emits the Classic envelope and flattens expanded rows.
+`grafana/v2/` builds the V2 envelope, elements, controls and layout directly
+from the same resolved model. Both use shared plugin fields, query payloads,
+options, links and transformations. The macro only calls authoring methods.
+A V2 layout references panel keys, so grouping changes do not affect panel
+identity. See [the V2 guide](grafana-v2.md) for validation and migration.
 
 ## Compatibility policy
 
@@ -82,8 +84,14 @@ builders while replacing only layout normalization and the wire model.
 
 The cases in `tests/golden.rs` cover basic panels, route performance, stable IDs,
 panel features, keyed tables and variable controls. The test checks the file
-inventory of each target. The verifier discovers all default golden files and
-requires a counterpart for every release.
+inventory of each target. Each release has six Classic fixtures.
+Grafana 13 also receives [seven V2 resources](../crates/panelist/tests/golden/v2),
+including a dynamic layout. The verifier sends V2 resources with strict field
+validation to the namespaced API and checks every emitted leaf and empty
+container against a fresh GET. It prefixes V2 names to isolate them from the
+Classic copies in the same instance. The browser test exercises both models,
+changes the selected region, opens a conditionally visible tab, expands a row
+and checks its panel text. The tests do not require live metrics backends.
 
 Run `make verify-grafana` with Docker and jq. CI also runs a browser check per
 release. With Google Chrome, npm and Node installed, run the same check locally.

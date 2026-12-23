@@ -95,15 +95,19 @@ impl fmt::Display for DirectoryPlan {
 }
 
 fn signature(path: &Path, bytes: &[u8]) -> Option<String> {
-    let Value::Object(mut object) = serde_json::from_slice(bytes).ok()? else {
+    let Value::Object(object) = serde_json::from_slice(bytes).ok()? else {
         return None;
     };
-    if object.remove("uid")?.as_str()? != path.file_stem()?.to_str()?
-        || !object.get("panels")?.is_array()
-    {
+    let mut value = Value::Object(object);
+    let uid = if is_v2(&value) {
+        value["metadata"].as_object_mut()?.remove("name")?
+    } else {
+        value.get("panels")?.as_array()?;
+        value.as_object_mut()?.remove("uid")?
+    };
+    if uid.as_str()? != path.file_stem()?.to_str()? {
         return None;
     }
-    let mut value = Value::Object(object);
     value.sort_all_objects();
     Some(value.to_string())
 }
@@ -177,6 +181,14 @@ fn review(before: &[u8], after: &[u8], stable: bool) -> Vec<String> {
     if old == new {
         return vec!["formatting only".into()];
     }
+    match (is_v2(&old), is_v2(&new)) {
+        (true, true) => return review_v2(old, new, stable),
+        (true, false) | (false, true) if old["panels"].is_array() || new["panels"].is_array() => {
+            return vec!["dashboard format changed".into()];
+        }
+        (false, true) => return vec!["existing JSON is not a V2 resource".into()],
+        _ => {}
+    }
     let mut notes = Vec::new();
     if !old.is_object() || !old["panels"].is_array() {
         return vec!["existing JSON is not a Classic dashboard".into()];
@@ -240,6 +252,65 @@ fn review(before: &[u8], after: &[u8], stable: bool) -> Vec<String> {
     }
     if notes.len() == initial {
         notes.push("panel order or row membership changed".into());
+    }
+    notes
+}
+
+fn is_v2(value: &Value) -> bool {
+    value["kind"] == "Dashboard"
+        && value["apiVersion"] == crate::target::V2_API_VERSION
+        && value["spec"]["elements"].is_object()
+        && value["spec"]["layout"].is_object()
+}
+
+fn review_v2(mut old: Value, mut new: Value, stable: bool) -> Vec<String> {
+    let mut notes = Vec::new();
+    if old["spec"]["layout"].take() != new["spec"]["layout"].take() {
+        notes.push("dashboard layout changed".into());
+    }
+    let (a, b) = (
+        old["spec"]["elements"].take(),
+        new["spec"]["elements"].take(),
+    );
+    if old != new {
+        notes.push("dashboard settings changed".into());
+    }
+    let (Some(a), Some(b)) = (a.as_object(), b.as_object()) else {
+        return notes;
+    };
+    for name in a.keys().chain(b.keys()).collect::<BTreeSet<_>>() {
+        let (left, right) = (a.get(name), b.get(name));
+        if left == right {
+            continue;
+        }
+        if stable && let (Some(x), Some(y)) = (left, right) {
+            let (x, y) = (&x["spec"], &y["spec"]);
+            let mut fields = Vec::new();
+            for (key, label) in [
+                ("title", "title changed"),
+                ("vizConfig", "visualization changed"),
+                ("data", "queries or transformations changed"),
+            ] {
+                if x[key] != y[key] {
+                    fields.push(label);
+                }
+            }
+            if fields.is_empty() {
+                fields.push("settings changed");
+            }
+            notes.push(format!(
+                "element {name} {} — {}",
+                y["title"],
+                fields.join(", ")
+            ));
+        } else {
+            if let Some(x) = left {
+                notes.push(format!("remove element {name} {}", x["spec"]["title"]));
+            }
+            if let Some(y) = right {
+                notes.push(format!("add element {name} {}", y["spec"]["title"]));
+            }
+        }
     }
     notes
 }

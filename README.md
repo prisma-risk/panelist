@@ -31,7 +31,8 @@ dashboard.write_json("service.json")?;
 
 Panel IDs, query reference IDs, and 24-column grid positions are assigned
 automatically and deterministically. The resulting JSON is stable enough to
-review in Git and close to Grafana's native dashboard model.
+review in Git. Choose [Classic or a Grafana 13 V2 resource](#grafana-compatibility)
+with tabs, responsive grids and conditional visibility.
 
 [![A Panelist dashboard rendered by Grafana](https://raw.githubusercontent.com/prisma-risk/panelist/main/examples/images/route_performance.png)](examples/README.md)
 
@@ -905,7 +906,7 @@ fn check(dashboard: &Dashboard) -> panelist::Result<()> {
 # Ok::<(), panelist::Error>(())
 ```
 
-The view comes from the same pass that serialization runs, so it shows exactly what Grafana receives. Panel IDs, query reference IDs, and grid positions are filled in. Each panel and query reports the datasource it actually inherits. `panels()` also visits panels inside collapsed rows, which a walk over the JSON's top-level `panels` array silently skips. Units, colors, thresholds, and override matchers stay typed values, not strings to compare.
+The view comes from the same pass that serialization runs, so it shows exactly what Grafana receives. Panel IDs, query reference IDs, and fixed grid positions are filled in. Use `fixed_grid_pos()` to distinguish a responsive tile. Each panel and query reports the datasource it actually inherits. `panels()` also visits panels inside collapsed rows, which a walk over the JSON's top-level `panels` array silently skips. Units, colors, thresholds, and override matchers stay typed values, not strings to compare.
 
 ### Opt-in policy checks
 
@@ -934,33 +935,66 @@ your project.
 
 ## Grafana compatibility
 
-Panelist emits Grafana Classic dashboard JSON. Classic remains importable and exportable in Grafana 13, works with file provisioning, and retains the numeric panel IDs and `gridPos` behavior that Panelist automates. Grafana's newer V2 resource model uses a different layout representation.
+Choose the release with `GrafanaTarget` and the JSON model with `GrafanaFormat`.
+The defaults are Grafana 13 and Classic. Select V2 when you want a named
+resource, responsive grids, nested groups, tabs or conditional visibility.
+Grafana 13 also accepts existing Classic files.
 
-A `GrafanaTarget` names the Grafana release line the JSON is written for. It sets `schemaVersion` to the version that release considers current, so Grafana runs no migration over the dashboard on load and its export matches the committed file:
+| Target | Verified release | Classic `schemaVersion` | V2 resource |
+| --- | --- | --- | --- |
+| `GrafanaTarget::V11_5` | 11.5.2 | 40 | Unsupported |
+| `GrafanaTarget::V13` (default) | 13.0.2 | 42 | `dashboard.grafana.app/v2` |
 
-| Target | Verified against | `schemaVersion` |
-| --- | --- | --- |
-| `GrafanaTarget::V11_5` | Grafana 11.5.2 | 40 |
-| `GrafanaTarget::V13` (default) | Grafana 13.0.2 | 42 |
+For an existing dashboard with a UID, `.format(GrafanaFormat::V2)` is enough.
+Panelist converts its rows and 24-column grids automatically. Keep Classic
+for older instances or consumers that read `panels` and `gridPos` directly.
+For a release between targets, `.schema_version(N)` overrides the Classic
+number only.
+
+### Grafana 13 and V2 layouts
+
+V2 support is available in this checkout. The published 0.5.0 crates emit
+Classic only.
 
 ```rust
-# use panelist::prelude::*;
-let dashboard = Dashboard::new("Checkout").target(GrafanaTarget::V11_5);
-# let _ = dashboard;
+use panelist::prelude::*;
+use panelist::v2::{AutoGrid, Group, Layout};
+
+let dashboard = dashboard! {
+    title: "Checkout";
+    uid: "checkout";
+    target: v13;
+    format: v2;
+    datasource: prometheus("metrics");
+
+    stat "Health" { key: "health"; query: promql!("up"); }
+    text "Help" { key: "help"; content: "Check the runbook."; }
+
+    v2_layout: Layout::tabs([
+        Group::new("Overview", AutoGrid::new(["health"])),
+        Group::new("Runbook", Layout::grid(["help"])),
+    ]);
+};
+
+let resource = dashboard.to_json_pretty()?;
+assert!(resource.contains("dashboard.grafana.app/v2"));
+# Ok::<(), panelist::Error>(())
 ```
 
-In `dashboard!`, write `target: v11_5;` or `target: v13;`.
+The builder equivalents are `.target(GrafanaTarget::V13)`,
+`.format(GrafanaFormat::V2)` and `.v2_layout(layout)`. A custom layout
+places every keyed top-level panel exactly once. Change tab membership
+without editing queries or regenerating panel IDs. Use `Layout::rows`
+inside a tab for collapsible sections. The [V2 guide](docs/grafana-v2.md)
+covers visibility rules, repeated groups, validation and API submission.
 
-`make verify-grafana` round-trips every golden dashboard through each target release. CI also opens the variable fixture in Chrome, checks the hidden selector and comma-containing value, and changes the region to check interpolation. See [local verification](docs/schema-compatibility.md#verification-today). For another release, pick the nearest older target and override the number with `.schema_version(N)`; that changes only the number.
+`make verify-grafana` checks the committed fixtures against both servers.
+CI also verifies variable controls in Chrome and opens a nested panel after
+a variable change reveals its tab. See [local verification](docs/schema-compatibility.md#verification-today).
 
 Committed JSON stays byte-stable if another dependency enables
 `serde_json/preserve_order`. Panelist sorts nested object keys, including raw
 plugin values, while preserving array order and the order of Classic fields.
-
-The authoring model, layout/normalization pass, and Grafana serialization model
-are separate modules so a future V2 serializer can preserve the DSL and
-builders. See [the schema strategy](https://github.com/prisma-risk/panelist/blob/main/docs/schema-compatibility.md)
-for scope and references.
 
 ## Import a Classic dashboard
 
@@ -1009,7 +1043,7 @@ screenshots from that stack, so an image cannot drift from its example.
 ## Roadmap
 
 - Add targets for the Grafana releases in between (11.6 through 12.1 use `schemaVersion` 41) once each has a verified golden round trip.
-- Add an opt-in Grafana V2 resource serializer and dynamic layouts.
+- Extend the Classic importer to read V2 resources and preserve native layouts.
 - Add more transformation types beyond the six modeled today (join, sort, organize, time-series-to-table, labels-to-fields, rename-by-regex).
 - Add more datasource query types without turning the core crate into an API
   client.

@@ -80,6 +80,35 @@ fn format_validation_errors(errors: &[ValidationError]) -> String {
 #[derive(Debug, Clone, PartialEq, Error)]
 #[non_exhaustive]
 pub enum ValidationError {
+    /// The selected release lacks the requested dashboard output model.
+    #[error("Grafana {target:?} does not support {format:?} dashboards")]
+    UnsupportedFormat {
+        /// Selected release line.
+        target: crate::GrafanaTarget,
+        /// Requested dashboard model.
+        format: crate::GrafanaFormat,
+    },
+    /// A dashboard property cannot be represented in the requested model.
+    #[error("{object} cannot use {property} with {format:?} output")]
+    IncompatibleProperty {
+        /// Dashboard, panel, or annotation.
+        object: String,
+        /// Unsupported property.
+        property: String,
+        /// Requested dashboard model.
+        format: crate::GrafanaFormat,
+    },
+    /// Named V2 resources must have a stable identity.
+    #[error("a V2 resource requires a dashboard UID for metadata.name")]
+    MissingResourceName,
+    /// An invalid reference or grouping in a custom V2 layout.
+    #[error("invalid V2 layout at {path}: {reason}")]
+    InvalidLayout {
+        /// Location of the invalid group, item or panel.
+        path: String,
+        /// Constraint the layout violates.
+        reason: String,
+    },
     /// A flattened extra would bypass or duplicate a modeled Classic property.
     #[error("{object} reserves the property \"{key}\"")]
     ReservedProperty {
