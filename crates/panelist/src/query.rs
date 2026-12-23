@@ -303,6 +303,50 @@ impl RawQuery {
 
 impl_query_builder!(RawQuery);
 
+/// Consume all results from one explicitly keyed panel on this dashboard.
+/// Grafana's Dashboard datasource reads a single source per consumer.
+/// The source must have queries and neither side can repeat, including via a row.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DashboardQuery {
+    pub(crate) key: String,
+    pub(crate) with_transforms: bool,
+    options: QueryOptions,
+}
+
+impl DashboardQuery {
+    /// Read the results of a panel identified by its authored `key`, even when it appears later.
+    #[must_use]
+    pub fn from_panel(key: impl Into<String>) -> Self {
+        Self {
+            key: key.into(),
+            with_transforms: false,
+            options: QueryOptions {
+                datasource: Some(DataSource::new("datasource", "-- Dashboard --")),
+                ..Default::default()
+            },
+        }
+    }
+
+    /// Include the source panel's transformations. Defaults to the underlying results.
+    #[must_use]
+    pub fn with_transforms(mut self, enabled: bool) -> Self {
+        self.with_transforms = enabled;
+        self
+    }
+
+    /// The authored source key, before resolution to a numeric panel ID.
+    #[must_use]
+    pub fn source_key(&self) -> &str {
+        &self.key
+    }
+}
+
+impl From<DashboardQuery> for Query {
+    fn from(value: DashboardQuery) -> Self {
+        Self::Dashboard(value)
+    }
+}
+
 /// A datasource query accepted by any data-backed panel.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
@@ -313,6 +357,8 @@ pub enum Query {
     Loki(LokiQuery),
     /// Explicit escape hatch for another datasource target.
     Raw(RawQuery),
+    /// A keyed reference to another panel on this dashboard.
+    Dashboard(DashboardQuery),
 }
 
 impl Query {
@@ -322,6 +368,7 @@ impl Query {
             Self::Prometheus(query) => Some(&query.expression),
             Self::Loki(query) => Some(&query.expression),
             Self::Raw(query) => query.expression.as_deref(),
+            Self::Dashboard(_) => None,
         }
     }
 
@@ -330,6 +377,7 @@ impl Query {
             Self::Prometheus(query) => &query.options,
             Self::Loki(query) => &query.options,
             Self::Raw(query) => &query.options,
+            Self::Dashboard(query) => &query.options,
         }
     }
 
@@ -338,20 +386,21 @@ impl Query {
             Self::Prometheus(query) => &mut query.options,
             Self::Loki(query) => &mut query.options,
             Self::Raw(query) => &mut query.options,
+            Self::Dashboard(query) => &mut query.options,
         }
     }
 
     pub(crate) fn raw_extra(&self) -> Option<&BTreeMap<String, Value>> {
         match self {
             Self::Raw(query) => Some(&query.extra),
-            Self::Prometheus(_) | Self::Loki(_) => None,
+            Self::Prometheus(_) | Self::Loki(_) | Self::Dashboard(_) => None,
         }
     }
 
     pub(crate) const fn prometheus_format(&self) -> Option<PrometheusFormat> {
         match self {
             Self::Prometheus(query) => query.format,
-            Self::Loki(_) | Self::Raw(_) => None,
+            Self::Loki(_) | Self::Raw(_) | Self::Dashboard(_) => None,
         }
     }
 }

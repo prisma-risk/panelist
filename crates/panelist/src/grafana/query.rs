@@ -71,6 +71,7 @@ pub(crate) fn resolve_queries<'a>(
             ref_id,
             datasource: query.options().datasource.as_ref().or(panel_datasource),
             panel_min_interval,
+            source_panel_id: None,
         })
         .collect()
 }
@@ -109,7 +110,7 @@ pub(crate) fn normalize_targets(queries: &[ResolvedQuery<'_>]) -> Vec<GrafanaTar
             // Loki reads `queryType` and has no combined mode; validation rejects `Both` on a Loki query before it gets here.
             let query_type = match query {
                 Query::Loki(_) => Some(if instant { "instant" } else { "range" }),
-                Query::Prometheus(_) | Query::Raw(_) => None,
+                Query::Prometheus(_) | Query::Raw(_) | Query::Dashboard(_) => None,
             };
 
             GrafanaTarget {
@@ -128,7 +129,20 @@ pub(crate) fn normalize_targets(queries: &[ResolvedQuery<'_>]) -> Vec<GrafanaTar
                 hide: options.hidden,
                 interval: options.interval.clone(),
                 query_type,
-                extra: query.raw_extra().cloned().unwrap_or_default(),
+                extra: match query {
+                    Query::Dashboard(shared) => {
+                        let mut fields = std::collections::BTreeMap::new();
+                        fields.insert(
+                            "panelId".to_owned(),
+                            serde_json::json!(resolved.source_panel_id()),
+                        );
+                        if shared.with_transforms {
+                            fields.insert("withTransforms".to_owned(), true.into());
+                        }
+                        fields
+                    }
+                    _ => query.raw_extra().cloned().unwrap_or_default(),
+                },
             }
         })
         .collect()

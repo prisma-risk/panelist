@@ -92,8 +92,8 @@ pub use panel::{
 };
 pub use promql::{LegendFormatError, Matchers, RangeSelector, Selector, legend};
 pub use query::{
-    LokiQuery, PrometheusFormat, PrometheusQuery, Query, QueryEditorMode, QueryOptions, QueryType,
-    RawQuery,
+    DashboardQuery, LokiQuery, PrometheusFormat, PrometheusQuery, Query, QueryEditorMode,
+    QueryOptions, QueryType, RawQuery,
 };
 pub use render::DashboardSet;
 pub use resolved::{
@@ -134,6 +134,7 @@ pub mod __private {
 
 /// Common dashboard-authoring types, builders, helpers, and macros.
 pub mod prelude {
+    pub use crate::DashboardQuery;
     pub use crate::{
         Annotation, AxisPlacement, BarGauge, BarGaugeDisplayMode, BuiltInAnnotation,
         CellBackgroundMode, CellValueDisplay, Color, ColorScheme, ColoredBackgroundCell, Column,
