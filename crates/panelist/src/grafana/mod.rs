@@ -68,7 +68,7 @@ pub(crate) fn normalize(dashboard: &Dashboard) -> Result<NormalizedDashboard, Va
         }
     }
 
-    Ok(NormalizedDashboard {
+    let mut normalized = NormalizedDashboard {
         id: None,
         uid: dashboard.uid.clone(),
         title: dashboard.title.clone(),
@@ -102,5 +102,7 @@ pub(crate) fn normalize(dashboard: &Dashboard) -> Result<NormalizedDashboard, Va
         version: dashboard.version,
         links: dashboard.links.iter().map(GrafanaLink::from).collect(),
         extra: dashboard.extra.clone(),
-    })
+    };
+    normalized.sort_objects();
+    Ok(normalized)
 }
