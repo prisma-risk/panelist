@@ -293,6 +293,7 @@ impl RawQuery {
     }
 
     /// Adds or replaces an unsupported target property.
+    /// Validation rejects reserved keys that would bypass or duplicate typed properties.
     #[must_use]
     pub fn extra(mut self, key: impl Into<String>, value: Value) -> Self {
         self.extra.insert(key.into(), value);

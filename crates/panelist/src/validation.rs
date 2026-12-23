@@ -80,6 +80,26 @@ fn format_validation_errors(errors: &[ValidationError]) -> String {
 #[derive(Debug, Clone, PartialEq, Error)]
 #[non_exhaustive]
 pub enum ValidationError {
+    /// A flattened extra would bypass or duplicate a modeled Classic property.
+    #[error("{object} reserves the property \"{key}\"")]
+    ReservedProperty {
+        /// Object and its authored location.
+        object: String,
+        /// Conflicting Classic key.
+        key: String,
+    },
+    /// A dashboard declares the same variable twice.
+    #[error("duplicate dashboard variable \"{name}\"")]
+    DuplicateVariable {
+        /// Conflicting name.
+        name: String,
+    },
+    /// A query explicitly sets a blank refId.
+    #[error("panel \"{panel}\" has a blank query reference ID")]
+    BlankQueryRefId {
+        /// Panel title.
+        panel: String,
+    },
     /// The dashboard title is empty.
     #[error("dashboard title must not be empty")]
     MissingDashboardTitle,
@@ -188,9 +208,9 @@ pub enum ValidationError {
         /// Resolved reference ID of the query.
         ref_id: String,
     },
-    /// A panel uses [`crate::DataSource::mixed`], directly or by inheriting it, and one of its queries names no datasource of its own. Grafana would run that query against its default datasource.
+    /// A panel uses [`crate::DataSource::mixed`], directly or by inheriting it, and one of its queries lacks a concrete datasource UID.
     #[error(
-        "panel \"{panel}\": query \"{ref_id}\" sets no datasource, but the panel uses the mixed datasource; give each query its own"
+        "panel \"{panel}\": query \"{ref_id}\" needs its own nonblank, non-mixed datasource UID"
     )]
     MissingMixedQueryDataSource {
         /// Panel title.
@@ -407,6 +427,8 @@ pub enum VariableReferenceSite {
     Panel(String),
     /// A dashboard variable, named by its name.
     Variable(String),
+    /// A named dashboard annotation.
+    Annotation(String),
 }
 
 impl fmt::Display for VariableReferenceSite {
@@ -414,6 +436,7 @@ impl fmt::Display for VariableReferenceSite {
         match self {
             Self::Dashboard => formatter.write_str("dashboard"),
             Self::Panel(title) => write!(formatter, "panel \"{title}\""),
+            Self::Annotation(name) => write!(formatter, "annotation \"{name}\""),
             Self::Variable(name) => write!(formatter, "variable \"{name}\""),
         }
     }

@@ -46,6 +46,32 @@ pub(crate) fn validate(dashboard: &Dashboard) -> Result<Vec<Vec<String>>, Valida
             reason,
         });
     }
+    for key in dashboard.extra.keys() {
+        if matches!(
+            key.as_str(),
+            "id" | "uid"
+                | "title"
+                | "description"
+                | "tags"
+                | "timezone"
+                | "editable"
+                | "graphTooltip"
+                | "panels"
+                | "time"
+                | "timepicker"
+                | "templating"
+                | "annotations"
+                | "refresh"
+                | "schemaVersion"
+                | "version"
+                | "links"
+        ) {
+            errors.push(ValidationError::ReservedProperty {
+                object: format!("dashboard {:?}", dashboard.title),
+                key: key.clone(),
+            });
+        }
+    }
     for variable in &dashboard.variables {
         if variable.name().trim().is_empty() {
             errors.push(ValidationError::MissingVariableName);
@@ -142,7 +168,13 @@ fn validate_variable_references(dashboard: &Dashboard, errors: &mut Vec<Validati
     // The first declaration of a name is the one Grafana resolves.
     let mut declared: HashMap<&str, usize> = HashMap::new();
     for (position, variable) in dashboard.variables.iter().enumerate() {
-        declared.entry(variable.name()).or_insert(position);
+        if let std::collections::hash_map::Entry::Vacant(slot) = declared.entry(variable.name()) {
+            slot.insert(position);
+        } else {
+            errors.push(ValidationError::DuplicateVariable {
+                name: variable.name().to_owned(),
+            });
+        }
     }
 
     let mut references = References::new(&declared, VariableReferenceSite::Dashboard, None);
@@ -177,6 +209,24 @@ fn validate_variable_references(dashboard: &Dashboard, errors: &mut Vec<Validati
         }
     }
 
+    for annotation in &dashboard.annotations {
+        let mut references = References::new(
+            &declared,
+            VariableReferenceSite::Annotation(annotation.name().to_owned()),
+            None,
+        );
+        let common = match annotation {
+            crate::Annotation::Prometheus(a) => {
+                references.check("annotation expression", &a.expr, Leeway::None, errors);
+                &a.common
+            }
+            crate::Annotation::Raw(a) => &a.common,
+        };
+        if let Some(ds) = &common.datasource {
+            references.check("annotation datasource", ds.uid(), Leeway::None, errors);
+        }
+    }
+
     let panels = dashboard.items.iter().flat_map(|item| match item {
         DashboardItem::Row(row) => row.panels.iter().collect::<Vec<_>>(),
         DashboardItem::Panel(panel) => vec![panel.as_ref()],
@@ -193,6 +243,25 @@ fn validate_variable_references(dashboard: &Dashboard, errors: &mut Vec<Validati
         for query in &panel.queries {
             check_query(&mut references, query, errors);
         }
+        let options = &panel.query_options;
+        for (field, value) in [
+            ("minimum interval", &options.min_interval),
+            ("time from", &options.time_from),
+            ("time shift", &options.time_shift),
+        ] {
+            if let Some(value) = value {
+                references.check(field, value, Leeway::None, errors);
+            }
+        }
+        let override_links = super::validate_options::properties(panel)
+            .filter_map(|property| match property {
+                OverrideProperty::Links(links) => Some(links),
+                _ => None,
+            })
+            .flatten();
+        for link in panel.field_config.links.iter().chain(override_links) {
+            references.check("field link URL", &link.url, Leeway::FieldLink, errors);
+        }
         for link in &panel.links {
             references.check("link URL", &link.url, Leeway::None, errors);
         }
@@ -208,6 +277,9 @@ fn check_query(references: &mut References<'_>, query: &Query, errors: &mut Vec<
         references.check("query expression", expression, leeway, errors);
     }
     let options = query.options();
+    if let Some(interval) = &options.interval {
+        references.check("query interval", interval, leeway, errors);
+    }
     if let Some(legend_format) = &options.legend_format {
         references.check("legend format", legend_format, Leeway::None, errors);
     }
@@ -221,6 +293,8 @@ fn check_query(references: &mut References<'_>, query: &Query, errors: &mut Vec<
 enum Leeway {
     /// Every name must be declared or built in.
     None,
+    /// Grafana supplies these names for individual data points.
+    FieldLink,
     /// A raw query's unknown datasource plugin may define `__` macros.
     PluginMacros,
     /// Only ordering is checked. Used for the dashboard datasource a query
@@ -262,6 +336,8 @@ impl<'a> References<'a> {
     ) {
         for name in variable_references(text) {
             if is_grafana_global(name)
+                || (matches!(leeway, Leeway::FieldLink)
+                    && matches!(name, "__field" | "__value" | "__series" | "__data"))
                 || (matches!(leeway, Leeway::PluginMacros) && is_plugin_macro(name))
             {
                 continue;
@@ -437,13 +513,43 @@ fn validate_queries(
                 ref_id: explicit.clone(),
             });
         }
+        if ref_id.trim().is_empty() {
+            errors.push(ValidationError::BlankQueryRefId {
+                panel: panel.title.clone(),
+            });
+        }
+        if let Some(extra) = query.raw_extra() {
+            let options = query.options();
+            for key in extra.keys() {
+                let reserved = match key.as_str() {
+                    "refId" | "datasource" | "hide" | "expr" => true,
+                    "editorMode" => options.editor_mode.is_some(),
+                    "legendFormat" => options.legend_format.is_some(),
+                    "interval" => options.interval.is_some(),
+                    "instant" | "range" => options.query_type.is_some(),
+                    _ => false,
+                };
+                if reserved {
+                    errors.push(ValidationError::ReservedProperty {
+                        object: format!("panel {:?} query {ref_id:?}", panel.title),
+                        key: key.clone(),
+                    });
+                }
+            }
+        }
         if matches!(query, Query::Loki(_)) && query.options().query_type == Some(QueryType::Both) {
             errors.push(ValidationError::UnsupportedQueryType {
                 panel: panel.title.clone(),
                 ref_id: ref_id.clone(),
             });
         }
-        if mixed && query.options().datasource.is_none() {
+        if mixed
+            && query
+                .options()
+                .datasource
+                .as_ref()
+                .is_none_or(|ds| matches!(ds.uid().trim(), "" | "-- Mixed --"))
+        {
             errors.push(ValidationError::MissingMixedQueryDataSource {
                 panel: panel.title.clone(),
                 ref_id: ref_id.clone(),

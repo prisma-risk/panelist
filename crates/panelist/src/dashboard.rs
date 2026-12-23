@@ -475,6 +475,7 @@ impl Dashboard {
     }
 
     /// Adds an unsupported top-level Grafana dashboard property.
+    /// Validation rejects reserved keys that would bypass or duplicate typed properties.
     #[must_use]
     pub fn extra(mut self, key: impl Into<String>, value: Value) -> Self {
         self.extra.insert(key.into(), value);

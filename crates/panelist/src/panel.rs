@@ -445,7 +445,9 @@ macro_rules! panel_query_option_setters {
     () => {
         /// Sets the panel's minimum query interval, such as `1m`.
         ///
-        /// This is the lower limit for `$__interval` and `$__rate_interval` across every query in the panel (Grafana's `interval` key). A query's own `interval` overrides it for that query. The value is a number with a unit from `ms`, `s`, `m`, `h`, `d`, `w`, `M`, or `y`, or a `$variable`.
+        /// This limits Grafana's automatic interval. Prometheus uses the query's
+        /// Min step or the datasource scrape interval for the scrape component of
+        /// `$__rate_interval`. Use a duration such as `30s` or a declared variable.
         #[must_use]
         pub fn min_interval(mut self, interval: impl Into<String>) -> Self {
             self.panel.query_options.min_interval = Some(interval.into());
@@ -706,6 +708,7 @@ impl<K: PanelType> PanelBuilder<K> {
     /// Extras are flattened directly onto the serialized panel object,
     /// outside `options` and `fieldConfig`, so no typed setter can shadow
     /// them.
+    /// Validation rejects reserved keys that would bypass or duplicate typed properties.
     #[must_use]
     pub fn extra(mut self, key: impl Into<String>, value: Value) -> Self {
         self.panel.extra.insert(key.into(), value);
@@ -1103,6 +1106,7 @@ impl RawPanel {
     }
 
     /// Adds an unsupported top-level property.
+    /// Validation rejects reserved keys that would bypass or duplicate typed properties.
     #[must_use]
     pub fn extra(mut self, key: impl Into<String>, value: Value) -> Self {
         self.panel.extra.insert(key.into(), value);

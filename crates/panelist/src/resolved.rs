@@ -307,16 +307,19 @@ impl<'a> ResolvedQuery<'a> {
         self.query.options().legend_format.as_deref()
     }
 
-    /// Returns the minimum interval the query runs with, such as `1m`: its own, else the panel's minimum interval.
-    ///
-    /// This is the floor Grafana applies to `$__interval` and `$__rate_interval` for this query.
+    /// Returns the explicit query interval or, if absent, the panel minimum.
+    /// This describes authored settings. Grafana computes the runtime step.
     #[must_use]
     pub fn interval(&self) -> Option<&'a str> {
-        self.query
-            .options()
-            .interval
-            .as_deref()
-            .or(self.panel_min_interval)
+        self.explicit_interval().or(self.panel_min_interval)
+    }
+
+    /// Returns just the query's `interval`. For Prometheus this is Min step.
+    /// Without it Grafana uses the datasource scrape interval as the scrape
+    /// input to `$__rate_interval`, even if a panel minimum is configured.
+    #[must_use]
+    pub fn explicit_interval(&self) -> Option<&'a str> {
+        self.query.options().interval.as_deref()
     }
 
     /// Returns the result format of a Prometheus query, or `None` for any other query.
