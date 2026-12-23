@@ -45,7 +45,6 @@
 //!     }
 //! };
 //!
-//! dashboard.validate()?;
 //! let json = dashboard.to_json_pretty()?;
 //! assert!(json.contains("http_requests_total"));
 //! # Ok::<(), panelist::Error>(())
@@ -113,7 +112,7 @@ pub use transformation::{
 pub use validation::{Error, Result, ValidationError, ValidationErrors, VariableReferenceSite};
 pub use variable::{
     ConstantVariable, CustomVariable, DataSourceVariable, QueryVariable, Variable, VariableBuilder,
-    VariableRefresh, VariableSelection, VariableSort,
+    VariableRefresh, VariableSelection, VariableSort, VariableVisibility,
 };
 pub use visualization::{
     AxisPlacement, BarGaugeDisplayMode, LineInterpolation, Orientation, PointVisibility,
@@ -151,7 +150,7 @@ pub mod prelude {
         Stacking, StackingMode, Stat, StatColorMode, StatGraphMode, Table, TableCell,
         TableCellType, Text, TextMode, ThresholdMode, Thresholds, TimeRange, TimeSeriesToTable,
         Timeseries, Tooltip, TooltipMode, TooltipSort, Transformation, Unit, ValueMapping,
-        Variable, VariableBuilder, VariableRefresh, VariableSelection, VariableSort, dashboard,
-        legend, loki, loki_query, prometheus, promql,
+        Variable, VariableBuilder, VariableRefresh, VariableSelection, VariableSort,
+        VariableVisibility, dashboard, legend, loki, loki_query, prometheus, promql,
     };
 }

@@ -323,6 +323,11 @@ vocab!(VARIABLE_SORT, "variable sort", "VariableSort", [
     "alphabetical_case_insensitive_asc" => "AlphabeticalCaseInsensitiveAscending",
     "alphabetical_case_insensitive_desc" => "AlphabeticalCaseInsensitiveDescending",
 ]);
+vocab!(VARIABLE_VISIBILITY, "variable visibility", "VariableVisibility", [
+    "visible" => "Visible",
+    "value_only" => "ValueOnly",
+    "hidden" => "Hidden",
+]);
 vocab!(VARIABLE_REFRESH, "variable refresh", "VariableRefresh", [
     "never" => "Never",
     "load" => "OnDashboardLoad",
@@ -796,6 +801,11 @@ pub(crate) static VARIABLE: Context = Context::new(
         expr("all_value", ALL),
         expr("allow_custom_value", ALL),
         expr("skip_url_sync", ALL),
+        key(
+            "visibility",
+            ALL,
+            Form::Enum("visibility", &VARIABLE_VISIBILITY),
+        ),
         key("sort", ALL, Form::Enum("sort", &VARIABLE_SORT)),
         key("refresh", ALL, Form::Enum("refresh", &VARIABLE_REFRESH)),
         key(

@@ -45,6 +45,26 @@ jobs:
       - name: Package
         run: cargo package --workspace --locked
 
+  grafana:
+    name: Grafana ${{ matrix.release }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        release: ["11.5.2", "13.0.2"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install browser driver for the runner's Chrome
+        run: npm install --prefix "$RUNNER_TEMP/driver" --ignore-scripts --no-audit --no-fund playwright-core@1.56.1
+      - name: Verify storage and variable controls
+        env:
+          VERIFY_BROWSER: "1"
+          NODE_PATH: ${{ runner.temp }}/driver/node_modules
+        run: scripts/verify-grafana.sh "${{ matrix.release }}"
+
   supply-chain:
     name: Supply chain
     runs-on: ubuntu-latest

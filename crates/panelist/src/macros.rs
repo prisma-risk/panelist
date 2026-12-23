@@ -267,7 +267,7 @@ macro_rules! loki {
 ///
 /// # Variables and links
 ///
-/// `variable <name> { … }` picks its kind from its selector: `query`, `plugin`, `value`, or `values`. It also takes `label`, `default`, `datasource`, `multi`, `include_all`, `hidden`, `regex`, `all_value`, `allow_custom_value`, `skip_url_sync`, `sort`, `refresh: never | load | time_range`, and `current <text> => <value> [{ selected: <bool>; }]`. At dashboard level, `link <title> => <url> [{ … }]` adds a dashboard link, with `tooltip`, `target_blank`, `include_vars`, `keep_time`, and `tags`.
+/// `variable <name> { … }` picks its kind from its selector: `query`, `plugin`, `value`, or `values`. It also takes `label`, `default`, `datasource`, `multi`, `include_all`, `hidden`, `visibility: visible | value_only | hidden`, `regex`, `all_value`, `allow_custom_value`, `skip_url_sync`, `sort`, `refresh: never | load | time_range`, and `current <text> => <value> [{ selected: <bool>; }]`. At dashboard level, `link <title> => <url> [{ … }]` adds a dashboard link, with `tooltip`, `target_blank`, `include_vars`, `keep_time`, and `tags`.
 ///
 /// # Errors
 ///

@@ -1822,3 +1822,53 @@ fn query_field_properties_become_leading_by_frame_ref_id_overrides() {
         ])
     );
 }
+
+// Classic VariableHide is 0 for visible, 1 for label only hidden, and 2 for
+// the whole control hidden on both targets (kinds/dashboard/dashboard_kind.cue).
+#[test]
+fn hiding_variables_hides_the_entire_control() {
+    for &target in GrafanaTarget::ALL {
+        let dashboard = Dashboard::new("Visibility")
+            .target(target)
+            .variable(CustomVariable::new("env", ["prod", "test"]).hidden(true))
+            .variable(
+                QueryVariable::new("host", promql!("label_values(up, instance)")).hidden(true),
+            )
+            .variable(DataSourceVariable::new("ds", "prometheus").hidden(true))
+            .variable(ConstantVariable::new("region", "west").hidden(true))
+            .variable(CustomVariable::new("team", ["ops", "dev"]).hidden(false));
+        let rendered = as_value(&dashboard);
+        let variables = &rendered["templating"]["list"];
+        for i in 0..4 {
+            assert_eq!(variables[i]["hide"], 2, "{target:?} variable {i}");
+        }
+        assert_eq!(variables[4]["hide"], 0);
+    }
+}
+
+#[test]
+fn custom_variable_query_escapes_commas_only_in_the_option_list() {
+    for &target in GrafanaTarget::ALL {
+        let dashboard = dashboard! {
+            title: "Locations";
+            target: (target);
+            variable "region" {
+                values: ["north,west", "south", "a,b,c"];
+                hidden: true;
+            }
+        };
+        let rendered = as_value(&dashboard);
+        let region = &rendered["templating"]["list"][0];
+        assert_eq!(region["query"], r"north\,west,south,a\,b\,c");
+        assert_eq!(
+            region["options"],
+            json!([
+                {"text":"north,west", "value":"north,west", "selected":true},
+                {"text":"south", "value":"south", "selected":false},
+                {"text":"a,b,c", "value":"a,b,c", "selected":false}
+            ])
+        );
+        assert_eq!(region["current"]["value"], "north,west");
+        assert_eq!(region["hide"], 2);
+    }
+}

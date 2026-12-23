@@ -537,14 +537,14 @@ impl Dashboard {
 
     /// Serializes compact deterministic Grafana JSON.
     pub fn to_json(&self) -> Result<String> {
-        self.validate()?;
-        Ok(serde_json::to_string(self)?)
+        let dashboard = grafana::normalize(self)?;
+        Ok(serde_json::to_string(&dashboard)?)
     }
 
     /// Serializes pretty deterministic Grafana JSON.
     pub fn to_json_pretty(&self) -> Result<String> {
-        self.validate()?;
-        Ok(serde_json::to_string_pretty(self)?)
+        let dashboard = grafana::normalize(self)?;
+        Ok(serde_json::to_string_pretty(&dashboard)?)
     }
 
     /// Writes pretty deterministic JSON with a trailing newline to `path`.
@@ -560,8 +560,9 @@ impl Dashboard {
 
     /// The exact bytes [`write_json`](Self::write_json) writes: validated pretty JSON and a trailing newline.
     pub(crate) fn to_file_contents(&self) -> Result<String> {
-        let json = self.to_json_pretty()?;
-        Ok(format!("{json}\n"))
+        let mut json = self.to_json_pretty()?;
+        json.push('\n');
+        Ok(json)
     }
 
     /// The `schemaVersion` this dashboard emits.

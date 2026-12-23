@@ -25,7 +25,6 @@ let dashboard = dashboard! {
     }
 };
 
-dashboard.validate()?;
 dashboard.write_json("service.json")?;
 # Ok::<(), panelist::Error>(())
 ```
@@ -212,6 +211,13 @@ let dashboard = dashboard! {
 };
 # let _ = dashboard;
 ```
+
+Use `visibility: visible;` (default), `visibility: value_only;` or `visibility: hidden;`.
+The builder equivalent is `.visibility(VariableVisibility::ValueOnly)`.
+`hidden: true;` now hides the entire selector. Switch to `value_only` to keep
+the previous label-free dropdown. URL synchronization is independent.
+Pass literal commas in custom values such as `["north,west", "south"]`.
+Remove any manual backslash escaping used to work around earlier versions.
 
 Setting no selector, or more than one, is a validation error rather than a
 guess. So is an option the chosen kind has no Grafana key for.
@@ -739,12 +745,11 @@ let panel = Timeseries::new("Error ratio by route")
 ## Serialization and validation
 
 `Dashboard` implements `serde::Serialize`, so normal `serde_json` APIs work.
-The convenience methods add structured errors and file output:
+Each convenience method validates and resolves the dashboard once and returns structured errors. Use `validate()` on its own when you only need diagnostics.
 
 ```rust,no_run
 # use panelist::prelude::*;
 # let dashboard = Dashboard::new("Example");
-dashboard.validate()?;
 let compact = dashboard.to_json()?;
 let pretty = dashboard.to_json_pretty()?;
 dashboard.write_json("dashboard.json")?;
@@ -858,7 +863,7 @@ let dashboard = Dashboard::new("Checkout").target(GrafanaTarget::V11_5);
 
 In `dashboard!`, write `target: v11_5;` or `target: v13;`.
 
-`make verify-grafana` round-trips every golden dashboard, rendered for each target, through that target's Grafana release and fails if Grafana drops or alters any property. For another release, pick the nearest older target and override the number with `.schema_version(N)`; that changes only the number.
+`make verify-grafana` round-trips every golden dashboard through each target release. CI also opens the variable fixture in Chrome, checks the hidden selector and comma-containing value, and changes the region to check interpolation. See [local verification](docs/schema-compatibility.md#verification-today). For another release, pick the nearest older target and override the number with `.schema_version(N)`; that changes only the number.
 
 Committed JSON stays byte-stable if another dependency enables
 `serde_json/preserve_order`. Panelist sorts nested object keys, including raw
@@ -897,7 +902,6 @@ screenshots from that stack, so an image cannot drift from its example.
 
 ## Roadmap
 
-- Wire `scripts/verify-grafana.sh` (`make verify-grafana`) into CI so every change is validated against a live Grafana for every target automatically. The check already round-trips every golden through Grafana 11.5.2 and 13.0.2 cleanly; it just isn't triggered on every push yet.
 - Add targets for the Grafana releases in between (11.6 through 12.1 use `schemaVersion` 41) once each has a verified golden round trip.
 - Add an opt-in Grafana V2 resource serializer and dynamic layouts.
 - Add more transformation types beyond the six modeled today (join, sort, organize, time-series-to-table, labels-to-fields, rename-by-regex).
@@ -911,5 +915,11 @@ The repository is a Rust 2024 virtual workspace. Run `make ci` before sending a
 change; it checks formatting, Clippy, builds, tests, rustdoc, source headers,
 packaging, dependency licenses, and security advisories. See
 [`CONTRIBUTING.md`](CONTRIBUTING.md) for the full workflow.
+
+To benchmark serialization and unchanged directory checks, run
+`cargo test -p panelist --release --locked --test performance -- --ignored --nocapture`.
+Compare the measured medians across builds on the same machine. The reference
+column measures direct serde serialization for the JSON cases, compact JSON for the query-heavy resolution case, and in-memory rendering for directory checks.
+The filesystem cases use warm temporary directories with up to 5,000 files.
 
 Panelist is licensed under [Apache-2.0](LICENSE).

@@ -62,6 +62,84 @@ fn golden_dashboard() -> Dashboard {
     }
 }
 
+/// Two keyed tables covering what `route_performance` does not: a renamed key, a single value column named plain `Value`, and table-level settings composing with the lowering.
+fn keyed_table_dashboard() -> Dashboard {
+    const RPS: &str = "sum by (route) (rate(http_requests_total[$__rate_interval]))";
+    const ERRORS: &str =
+        "sum by (route) (rate(http_requests_total{status=~\"5..\"}[$__rate_interval]))";
+    Dashboard::new("Keyed tables")
+        .uid("keyed-tables")
+        .datasource(prometheus("prometheus-main"))
+        .row(
+            Row::new("Routes")
+                .panel(
+                    Table::new("Traffic by route")
+                        .width(12)
+                        .sort_by("RPS", SortDirection::Descending)
+                        .keyed("route")
+                        .key_name("Route")
+                        .column(Column::new("RPS", promql!(RPS)).unit(Unit::RequestsPerSecond))
+                        .column(
+                            Column::trend("Traffic", promql!(RPS), Reducer::Mean)
+                                .unit(Unit::RequestsPerSecond)
+                                .cell(SparklineCell::new().line_width(1.0)),
+                        ),
+                )
+                .panel(
+                    Table::new("Errors by route")
+                        .width(12)
+                        .cell(TableCellType::ColoredText)
+                        .override_field(FieldOverride::by_name("5xx").decimals(2))
+                        .transform(SortBy::desc("5xx"))
+                        .keyed("route")
+                        .column(Column::new("RPS", promql!(RPS)).unit(Unit::RequestsPerSecond))
+                        .column(
+                            Column::new("5xx", promql!(ERRORS))
+                                .unit(Unit::RequestsPerSecond)
+                                .thresholds(
+                                    Thresholds::absolute(Color::Green)
+                                        .step(0.0, Color::Green)
+                                        .step(0.5, Color::Red),
+                                ),
+                        ),
+                ),
+        )
+}
+
+fn variable_controls() -> Dashboard {
+    dashboard! {
+        title: "Variable controls"; uid: "variable-controls";
+        variable "env" { values: ["production", "canary"]; visibility: hidden; }
+        variable "region" { values: ["north,west", "south"]; label: "Region"; }
+        text "Selected values" { content: "Environment = $env. Region = $region."; }
+    }
+}
+
+#[test]
+fn visibility_matches_the_builder() {
+    let d =
+        dashboard! {title: "Host"; variable "host" { value: "localhost"; visibility: value_only; }};
+    assert_eq!(
+        d,
+        Dashboard::new("Host").variable(
+            ConstantVariable::new("host", "localhost")
+                .hidden(true)
+                .visibility(VariableVisibility::ValueOnly)
+        )
+    );
+}
+
+fn cases() -> [(&'static str, Dashboard); 6] {
+    [
+        ("basic.json", golden_dashboard()),
+        ("route_performance.json", route_performance_dashboard()),
+        ("stable_ids.json", stable_ids_dashboard()),
+        ("panel_features.json", panel_features_dashboard()),
+        ("keyed_table.json", keyed_table_dashboard()),
+        ("variable_controls.json", variable_controls()),
+    ]
+}
+
 /// The committed golden directory for `target`, relative to `tests/golden`.
 ///
 /// The default target keeps the top-level directory; every other target has a subdirectory. `scripts/verify-grafana.sh` round-trips each directory through that target's Grafana release.
@@ -103,7 +181,23 @@ fn assert_golden_for_every_target(dashboard: &Dashboard, file: &str) {
 
 #[test]
 fn generated_json_matches_committed_golden_file() {
-    assert_golden_for_every_target(&golden_dashboard(), "basic.json");
+    for (name, dashboard) in cases() {
+        assert_golden_for_every_target(&dashboard, name);
+    }
+    for &target in GrafanaTarget::ALL {
+        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/golden")
+            .join(golden_dir(target));
+        let mut files = fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .filter(|f| f.ends_with(".json"))
+            .collect::<Vec<_>>();
+        let mut expected = cases().map(|(name, _)| name);
+        files.sort();
+        expected.sort();
+        assert_eq!(files, expected);
+    }
 }
 
 #[test]
@@ -124,12 +218,7 @@ fn default_target_output_is_unchanged_by_naming_it() {
 fn targets_differ_only_in_gated_properties() {
     let schema_line =
         |target: GrafanaTarget| format!("\"schemaVersion\": {}", target.schema_version());
-    for dashboard in [
-        golden_dashboard(),
-        route_performance_dashboard(),
-        stable_ids_dashboard(),
-        panel_features_dashboard(),
-    ] {
+    for (_, dashboard) in cases() {
         let default = dashboard.to_json_pretty().unwrap();
         for &target in GrafanaTarget::ALL {
             let targeted = dashboard.clone().target(target).to_json_pretty().unwrap();
@@ -316,11 +405,6 @@ fn route_performance_dashboard() -> Dashboard {
     }
 }
 
-#[test]
-fn route_performance_matches_the_committed_golden_file() {
-    assert_golden_for_every_target(&route_performance_dashboard(), "route_performance.json");
-}
-
 /// Stable panel IDs are large numbers. Round-tripping this golden through each target's Grafana proves Grafana stores IDs from the derived range unchanged, for rows, keyed and unkeyed panels, top-level panels, and panels nested in a collapsed row.
 fn stable_ids_dashboard() -> Dashboard {
     Dashboard::new("Stable IDs")
@@ -349,11 +433,6 @@ fn stable_ids_dashboard() -> Dashboard {
                     "histogram_quantile(0.99, sum by (le) (rate(latency_seconds_bucket[5m])))",
                 ))),
         )
-}
-
-#[test]
-fn stable_ids_match_the_committed_golden_file() {
-    assert_golden_for_every_target(&stable_ids_dashboard(), "stable_ids.json");
 }
 
 /// Repeats, panel query options and time overrides, every value mapping kind, panel and field data links, and annotations. `make verify-grafana` round-trips this golden too, which is what proves Grafana keeps each of these keys.
@@ -438,11 +517,6 @@ fn panel_features_dashboard() -> Dashboard {
             }
         }
     }
-}
-
-#[test]
-fn panel_features_match_the_committed_golden_file() {
-    assert_golden_for_every_target(&panel_features_dashboard(), "panel_features.json");
 }
 
 // ---------------------------------------------------------------------------
