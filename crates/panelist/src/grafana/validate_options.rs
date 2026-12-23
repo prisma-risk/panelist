@@ -78,6 +78,37 @@ fn validate_panel_options(
     variables: &HashSet<&str>,
     errors: &mut Vec<ValidationError>,
 ) {
+    for key in panel.extra.keys() {
+        if matches!(
+            key.as_str(),
+            "id" | "type"
+                | "title"
+                | "description"
+                | "gridPos"
+                | "datasource"
+                | "targets"
+                | "transformations"
+                | "fieldConfig"
+                | "options"
+                | "transparent"
+                | "links"
+                | "interval"
+                | "maxDataPoints"
+                | "timeFrom"
+                | "timeShift"
+                | "hideTimeOverride"
+                | "repeat"
+                | "repeatDirection"
+                | "maxPerRow"
+                | "collapsed"
+                | "panels"
+        ) {
+            errors.push(ValidationError::ReservedProperty {
+                object: format!("panel {:?}", panel.title),
+                key: key.clone(),
+            });
+        }
+    }
     let options = &panel.query_options;
     let mut invalid = |option: &'static str, value: String, expected: &'static str| {
         errors.push(ValidationError::InvalidPanelOption {
@@ -92,6 +123,32 @@ fn validate_panel_options(
         && !is_interval(interval)
     {
         invalid("min_interval", interval.clone(), INTERVAL);
+    }
+    for query in &panel.queries {
+        if !matches!(query, crate::Query::Raw(_))
+            && let Some(interval) = &query.options().interval
+            && !is_interval(interval)
+        {
+            invalid("query interval", interval.clone(), INTERVAL);
+        }
+    }
+    let defaults = &panel.field_config;
+    let bounds = properties(panel).filter_map(|p| match p {
+        OverrideProperty::Min(n) => Some(("min", *n)),
+        OverrideProperty::Max(n) => Some(("max", *n)),
+        _ => None,
+    });
+    for (name, value) in [
+        defaults.min.map(|n| ("min", n)),
+        defaults.max.map(|n| ("max", n)),
+    ]
+    .into_iter()
+    .flatten()
+    .chain(bounds)
+    {
+        if !value.is_finite() {
+            invalid(name, value.to_string(), "a finite number");
+        }
     }
     if options.max_data_points == Some(0) {
         invalid("max_data_points", "0".to_owned(), "a positive number");
@@ -128,13 +185,25 @@ fn validate_panel_options(
     }
 
     validate_mappings(panel, &panel.field_config.mappings, errors);
-    for field_override in &panel.field_config.overrides {
-        for property in &field_override.properties {
-            if let OverrideProperty::Mappings(mappings) = property {
-                validate_mappings(panel, mappings, errors);
-            }
+    for property in properties(panel) {
+        if let OverrideProperty::Mappings(mappings) = property {
+            validate_mappings(panel, mappings, errors);
         }
     }
+}
+
+pub(super) fn properties(panel: &Panel) -> impl Iterator<Item = &OverrideProperty> {
+    panel
+        .queries
+        .iter()
+        .flat_map(|q| &q.options().field_properties)
+        .chain(
+            panel
+                .field_config
+                .overrides
+                .iter()
+                .flat_map(|item| &item.properties),
+        )
 }
 
 /// Rejects mappings Grafana would store and then never apply, or apply as a no-op.
@@ -223,13 +292,34 @@ fn is_time_span(value: &str) -> bool {
         && (rounding.is_empty() && !value.ends_with('/') || is_unit(rounding))
 }
 
-/// A panel time override is a relative span, or a `now`-based date-math expression, which is passed through unchecked because Grafana's grammar for it is far wider than this check needs to be.
+/// Consume the entire Grafana date math expression, including optional rounding.
 fn is_time_from(value: &str) -> bool {
-    value.starts_with("now") || is_time_span(value)
+    let Some(mut rest) = value.strip_prefix("now") else {
+        return is_time_span(value);
+    };
+    while !rest.is_empty() {
+        let Some(op @ ('+' | '-' | '/')) = rest.chars().next() else {
+            return false;
+        };
+        rest = &rest[1..];
+        let tail = rest.trim_start_matches(|ch: char| ch.is_ascii_digit());
+        let amount = &rest[..rest.len() - tail.len()];
+        if op == '/' && !matches!(amount, "" | "1") {
+            return false;
+        }
+        let Some(unit) = tail.get(..1) else {
+            return false;
+        };
+        if !is_unit(unit) {
+            return false;
+        }
+        rest = &tail[1..];
+    }
+    true
 }
 
 fn is_variable(value: &str) -> bool {
-    value.starts_with('$')
+    super::references::single_variable(value)
 }
 
 fn is_unit(unit: &str) -> bool {

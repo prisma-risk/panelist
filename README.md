@@ -756,7 +756,11 @@ Validation reports duplicate explicit panel IDs and query refs, stable panel ID 
 
 It also rejects repeats by undeclared variables, malformed minimum intervals and time overrides, value mappings that can never match or change nothing, duplicate exact-value mappings, and annotations without a name or expression.
 
-It also catches query setups Grafana would run differently from how they read: a query on a mixed panel without a datasource of its own, and a Loki query that asks for a combined range-and-instant evaluation Loki cannot run.
+Every target on a mixed panel needs its own nonblank, non-mixed datasource UID. Datasource variables work. Loki cannot combine range and instant evaluation in one query.
+
+`extra()` is for unsupported properties. Validation rejects reserved dashboard and panel keys, target identity keys and duplicate typed target options. Use the typed setter for those keys. Nested `option()` and `custom()` overrides still take precedence. Field bounds must be finite and mapping checks apply to defaults, overrides and query properties alike.
+
+Use `ResolvedQuery::explicit_interval()` for an authored query step. `interval()` falls back to the panel minimum. For Prometheus, the scrape input to [Grafana’s rate interval](https://grafana.com/docs/grafana/latest/datasources/prometheus/template-variables/) comes from Min step or the datasource scrape interval. Grafana computes the final duration at runtime.
 
 ## Rendering a directory
 
@@ -794,11 +798,13 @@ Each dashboard becomes `<uid>.json`: validated, pretty-printed JSON with a trail
 
 Validation also checks that every template variable a dashboard references is declared. Grafana leaves an unresolved reference in place, so a typo like `$enviroment` reaches the datasource verbatim and the panel just shows no data. Panelist reports it as `ValidationError::UnknownVariableReference`, naming the dashboard, panel or variable, the field, and the name.
 
-These fields are scanned:
+Variable names must be unique. Use a complete duration, a declared variable or supported date math such as `now-7d/d` for relative time. Panelist checks the following references.
 
 - query expressions and legend formats
 - datasource UIDs on the dashboard, panels, queries and query variables, such as `prometheus("$datasource")`
-- dashboard and panel link URLs
+- dashboard, panel and field link URLs, including field overrides and query links. Field links can use `__field`, `__value`, `__series` and `__data`
+- Prometheus annotation expressions and annotation datasource UIDs
+- panel time overrides and panel and query intervals
 - query variable definitions
 
 All of Grafana's syntaxes are recognised: `$name`, `${name}`, `${name:format}`, `${name.path}`, `[[name]]` and `[[name:format]]`. Matching follows Grafana's own pattern, so `$env_name` is one variable called `env_name`, not `$env` followed by `_name`. Write `${env}_name` for the latter.

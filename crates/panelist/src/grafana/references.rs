@@ -117,6 +117,19 @@ pub(crate) fn variable_references(text: &str) -> Vec<&str> {
     names
 }
 
+/// A duration placeholder must occupy the whole value.
+pub(super) fn single_variable(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    let matched = match bytes.first() {
+        Some(b'$') => dollar_reference(bytes, 0),
+        Some(b'[') => bracket_reference(bytes, 0),
+        _ => None,
+    };
+    matched.is_some_and(|(name, end)| {
+        end == bytes.len() && !bytes[name].iter().all(u8::is_ascii_digit)
+    })
+}
+
 type Match = (std::ops::Range<usize>, usize);
 
 /// `\w` in a JavaScript regex without the `u` flag: ASCII only.

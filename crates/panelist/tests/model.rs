@@ -1462,14 +1462,18 @@ fn grafana_duration_and_time_span_options_accept_what_grafana_parses() {
         ("15", "$range", "$shift"),
         ("$interval", "1y", "1M/M"),
     ] {
-        let dashboard = Dashboard::new("Options").panel(
-            Timeseries::new("Rate")
-                .query(up())
-                .min_interval(interval)
-                .time_from(time_from)
-                .time_shift(time_shift)
-                .max_data_points(1),
-        );
+        let dashboard = Dashboard::new("Options")
+            .variable(panelist::ConstantVariable::new("interval", "1m"))
+            .variable(panelist::ConstantVariable::new("range", "1d"))
+            .variable(panelist::ConstantVariable::new("shift", "1h"))
+            .panel(
+                Timeseries::new("Rate")
+                    .query(up())
+                    .min_interval(interval)
+                    .time_from(time_from)
+                    .time_shift(time_shift)
+                    .max_data_points(1),
+            );
         assert_eq!(
             errors_of(&dashboard),
             Vec::new(),
