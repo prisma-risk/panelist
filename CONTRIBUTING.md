@@ -100,8 +100,18 @@ new release notes are reviewed in the release request.
 
 Run `python3 -m unittest discover -s scripts -p 'test_release*.py'` after changing
 release tooling, and `make release-dry-run` before changing crate metadata.
-An existing version or tag is never replaced. After a partial failure, inspect
-crates.io, the signed tag and GitHub Release before rerunning the same request.
+An existing version, tag or receipt is never replaced. The publisher waits for
+GitHub to expose a newly pushed signed tag. It checks the authenticated release
+list for drafts when the public tag lookup returns no release. It resumes only a
+matching draft and publishes it after reading back the uploaded receipt and
+verifying its SHA-256 digest. The final check reads the published release by tag.
+
+After a partial failure, use the last logged step and HTTP status to locate the
+failure. Check both crates.io checksums, the signed tag, and any draft or public
+release for the requested version. Rerun the failed job on the original workflow
+run to reuse its verified bundle. If drafts are ambiguous or a receipt conflicts,
+inspect the discrepancy before retrying. Do not start a new release request to
+recover the same version.
 
 Public release configuration must contain only public repository information,
 public endpoints and generic input names. Keep private infrastructure,

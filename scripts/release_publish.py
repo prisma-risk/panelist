@@ -4,6 +4,7 @@
 
 import base64
 import hashlib
+import http.client
 import io
 import json
 import os
@@ -21,6 +22,21 @@ import urllib.request
 ROOT = Path(__file__).resolve().parents[1]
 BUNDLE = ROOT / "target/release-bundle"
 MAXIMUM = 32 * 1024 * 1024
+RECEIPT_NAME = "cargo-package-manifest.json"
+
+
+class PublicationError(ValueError):
+    """Only fixed diagnostics and numeric statuses may reach the job log."""
+
+
+class RequestError(PublicationError):
+    def __init__(self, status=None):
+        self.status = status
+        super().__init__(f"HTTP {status}" if status else "no usable response")
+
+    @property
+    def transient(self):
+        return self.status is None or self.status in (408, 429) or 500 <= self.status < 600
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -30,12 +46,17 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 def request(url, method="GET", payload=None, token=None, binary=False, missing=False):
     headers = {"User-Agent": "panelist-release/1", "Accept": "application/octet-stream" if binary else "application/json"}
+    if url.startswith(("https://api.github.com/", "https://uploads.github.com/")):
+        headers["Accept"] = "application/vnd.github+json"
     if token:
         headers["Authorization"] = token if url == "https://crates.io/api/v1/crates/new" else f"Bearer {token}"
     if payload is not None:
         headers["Content-Type"] = "application/octet-stream" if binary else "application/json"
-        if not binary:
+        # A GitHub asset is already encoded. Send the exact bytes being hashed
+        # and request the JSON asset metadata, including GitHub's digest.
+        if not isinstance(payload, bytes):
             payload = json.dumps(payload).encode()
+        headers["Content-Length"] = str(len(payload))
     try:
         with urllib.request.build_opener(NoRedirect).open(
                 urllib.request.Request(url, data=payload, headers=headers, method=method), timeout=30) as response:
@@ -44,11 +65,13 @@ def request(url, method="GET", payload=None, token=None, binary=False, missing=F
                 raise ValueError("Release response exceeds its size limit")
             return content if binary else json.loads(content)
     except urllib.error.HTTPError as error:
+        error.close()
         if error.code == 404 and missing:
             return None
-        raise ValueError(f"Release endpoint refused {method} (HTTP {error.code})") from None
-    except (urllib.error.URLError, TimeoutError):
-        raise ValueError("Release endpoint unavailable; reconcile before retrying") from None
+        raise RequestError(error.code) from None
+    except (urllib.error.URLError, TimeoutError, ConnectionError, http.client.HTTPException,
+            json.JSONDecodeError, UnicodeDecodeError):
+        raise RequestError() from None
 
 
 def git(*arguments, env=None):
@@ -198,9 +221,10 @@ def release_commit(source, version, prepared):
             (BUNDLE / (name + ".prepared")).unlink(missing_ok=True)
 
 
-def signed_tag(repository, version, commit):
+def signed_tag(repository, version, commit, token):
+    print("Checking existing signed tag", flush=True)
     tag = "v" + version
-    reference = request(f"https://api.github.com/repos/{repository}/git/ref/tags/{tag}", missing=True)
+    reference = request(f"https://api.github.com/repos/{repository}/git/ref/tags/{tag}", token=token, missing=True)
     if reference is not None:
         if reference["object"]["type"] != "tag":
             raise ValueError("Existing tag is not signed and annotated")
@@ -218,36 +242,141 @@ def signed_tag(repository, version, commit):
     return tag, reference is not None
 
 
-def publish_github(repository, tag, source, commit, version, distributions, token):
-    endpoint = f"https://api.github.com/repos/{repository}/releases"
+def wait_for_read(stage, read):
+    """Retry visibility gaps, never identity or digest conflicts."""
+    for delay in (0, 1, 2, 4, 8, 16):
+        if delay:
+            time.sleep(delay)
+        try:
+            value = read()
+        except RequestError as error:
+            if not error.transient:
+                raise
+            print(f"{stage} read failed ({error})", flush=True)
+            continue
+        if value is not None:
+            return value
+    raise PublicationError(f"{stage} did not become visible")
+
+
+def write_once(url, method, token, payload):
+    """An uncertain response must be reconciled by reading the same object."""
+    try:
+        return request(url, method=method, token=token, payload=payload)
+    except RequestError as error:
+        # A concurrent or previously completed create can also return 422.
+        if not error.transient and error.status not in (409, 422):
+            raise
+        print(f"Unconfirmed {method} ({error}), checking GitHub before proceeding", flush=True)
+        return None
+
+
+def verify_remote_tag(repository, tag, token):
+    print("Checking remote signed tag", flush=True)
+    url = f"https://api.github.com/repos/{repository}/git/ref/tags/{tag}"
+    reference = wait_for_read("Signed tag", lambda: request(url, token=token, missing=True))
+    if reference["object"]["type"] != "tag" or reference["object"]["sha"] != git("rev-parse", tag):
+        raise PublicationError("Remote signed tag identity mismatch")
+
+
+def find_release(endpoint, tag, token):
+    # The by-tag endpoint only returns published releases. A previous attempt
+    # may have already created a draft, visible to the authenticated listing.
+    published = request(f"{endpoint}/tags/{tag}", token=token, missing=True)
+    if published is not None:
+        return published
+    candidate = None
+    page = 1
+    while True:
+        releases = request(f"{endpoint}?per_page=100&page={page}", token=token)
+        if not isinstance(releases, list):
+            raise PublicationError("Invalid GitHub release listing")
+        for release in releases:
+            if release["tag_name"] == tag:
+                if candidate is not None:
+                    raise PublicationError("Ambiguous releases for this tag")
+                candidate = release
+        if len(releases) < 100:
+            return candidate
+        page += 1
+
+
+def receipt_bytes(repository, source, commit, version, distributions):
     receipt = {"schema_version": 1, "repository": repository, "package": "panelist", "version": version,
                "source_sha": source, "release_sha": commit, "index_url": "https://index.crates.io/",
-               "distributions": sorted(({"filename": entry["filename"], "sha256": entry["sha256"]} for entry in distributions), key=lambda entry: entry["filename"])}
-    release = request(endpoint + f"/tags/{tag}", token=token, missing=True)
-    if release is None:
-        release = request(endpoint, method="POST", token=token, payload={
-            "tag_name": tag, "name": tag, "body": os.environ["RELEASE_NOTES"], "draft": True, "prerelease": False})
-    if release["tag_name"] != tag or release["prerelease"] or release.get("body") != os.environ["RELEASE_NOTES"]:
-        raise ValueError("Conflicting GitHub release")
-    assets = [a for a in release["assets"] if a["name"] == "cargo-package-manifest.json"]
+               "distributions": sorted(({"filename": entry["filename"], "sha256": entry["sha256"]}
+                                        for entry in distributions), key=lambda entry: entry["filename"])}
+    return json.dumps(receipt, sort_keys=True).encode()
+
+
+def check_release(release, tag, release_id, expected_digest):
+    if (type(release_id) is not int or release_id <= 0 or release["id"] != release_id
+            or release["tag_name"] != tag or release["name"] != tag
+            or release["prerelease"] is not False or type(release["draft"]) is not bool
+            or release.get("body") != os.environ["RELEASE_NOTES"]):
+        raise PublicationError("Conflicting GitHub release")
+    assets = [a for a in release["assets"] if a["name"] == RECEIPT_NAME]
+    if release["draft"] and len(assets) != len(release["assets"]):
+        raise PublicationError("Unexpected asset on release draft")
     if len(assets) > 1:
-        raise ValueError("Duplicate publication receipt")
-    expected_digest = "sha256:" + hashlib.sha256(json.dumps(receipt, sort_keys=True).encode()).hexdigest()
-    if assets:
-        # GitHub records a SHA-256 for uploaded assets, avoiding credentialed
-        # redirects to a download host during partial-release reconciliation.
-        if assets[0].get("digest") != expected_digest:
-            raise ValueError("Conflicting or unavailable publication receipt digest")
-    else:
-        url = f"https://uploads.github.com/repos/{repository}/releases/{release['id']}/assets?name=cargo-package-manifest.json"
-        uploaded = json.loads(request(url, method="POST", token=token, payload=json.dumps(receipt, sort_keys=True).encode(), binary=True))
-        if uploaded.get("digest") != expected_digest:
-            raise ValueError("Uploaded receipt digest unavailable or mismatched")
+        raise PublicationError("Duplicate publication receipt")
+    if not assets:
+        return None
+    asset = assets[0]
+    if asset.get("digest") not in (None, expected_digest):
+        raise PublicationError("Conflicting publication receipt digest")
+    return asset
+
+
+def publish_github(repository, tag, source, commit, version, distributions, token):
+    endpoint = f"https://api.github.com/repos/{repository}/releases"
+    receipt = receipt_bytes(repository, source, commit, version, distributions)
+    expected_digest = "sha256:" + hashlib.sha256(receipt).hexdigest()
+
+    print("Finding GitHub release or draft", flush=True)
+    release = find_release(endpoint, tag, token)
+    if release is None:
+        print("Creating GitHub release draft", flush=True)
+        release = write_once(endpoint, "POST", token, {
+            "tag_name": tag, "name": tag, "body": os.environ["RELEASE_NOTES"], "draft": True, "prerelease": False})
+        if release is None:
+            release = wait_for_read("Release draft", lambda: find_release(endpoint, tag, token))
+
+    release_id = release["id"]
+    asset = check_release(release, tag, release_id, expected_digest)
+    by_id = f"{endpoint}/{release_id}"
+
+    def verified_release(url, *, require_receipt=True, public=False):
+        current = request(url, token=token, missing=True)
+        if current is None:
+            return None
+        receipt_asset = check_release(current, tag, release_id, expected_digest)
+        if public and current["draft"]:
+            return None
+        if require_receipt and (not receipt_asset or receipt_asset.get("state") != "uploaded"
+                                or receipt_asset.get("digest") != expected_digest):
+            return None
+        return current
+
     if release["draft"]:
-        request(endpoint + f"/{release['id']}", method="PATCH", token=token, payload={"draft": False})
-    published = request(endpoint + f"/tags/{tag}", token=token)
-    if published["id"] != release["id"] or published["draft"] or published["prerelease"] or published["tag_name"] != tag:
-        raise ValueError("GitHub release publication remains unverified")
+        # A newly created draft may not be readable yet. Never re-upload if
+        # either listing or read-back already shows a receipt in progress.
+        if asset is None:
+            current = wait_for_read("Release draft", lambda: verified_release(by_id, require_receipt=False))
+            if current["draft"] and not current["assets"]:
+                print("Uploading GitHub publication receipt", flush=True)
+                url = f"https://uploads.github.com/repos/{repository}/releases/{release_id}/assets?name={RECEIPT_NAME}"
+                uploaded = write_once(url, "POST", token, receipt)
+                if uploaded is not None and (uploaded["name"] != RECEIPT_NAME
+                                             or uploaded.get("digest") not in (None, expected_digest)):
+                    raise PublicationError("Uploaded publication receipt mismatch")
+        print("Checking GitHub publication receipt", flush=True)
+        current = wait_for_read("Publication receipt", lambda: verified_release(by_id))
+        if current["draft"]:
+            print("Publishing GitHub release draft", flush=True)
+            write_once(by_id, "PATCH", token, {"draft": False})
+    print("Verifying published GitHub release and receipt", flush=True)
+    wait_for_read("Published release", lambda: verified_release(f"{endpoint}/tags/{tag}", public=True))
 
 
 def main():
@@ -258,19 +387,17 @@ def main():
     if sys.argv[1:]:
         raise ValueError("Unexpected release arguments")
     commit = release_commit(source, version, prepared)
-    tag, pushed = signed_tag(repository, version, commit)
+    token = os.environ["GH_TOKEN"]
+    tag, pushed = signed_tag(repository, version, commit, token)
     for entry in distributions:
         name = entry["package"]
         publish_crate(version, entry["sha256"], uploads[name], archives[name])
-    token = os.environ["GH_TOKEN"]
     if not pushed:
         authorization = base64.b64encode(f"x-access-token:{token}".encode()).decode()
         git("push", f"https://github.com/{repository}.git", f"refs/tags/{tag}", env={
             "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "http.https://github.com/.extraheader",
             "GIT_CONFIG_VALUE_0": "AUTHORIZATION: basic " + authorization})
-    reference = request(f"https://api.github.com/repos/{repository}/git/ref/tags/{tag}")
-    if reference["object"]["type"] != "tag" or reference["object"]["sha"] != git("rev-parse", tag):
-        raise ValueError("Remote signed tag identity mismatch")
+    verify_remote_tag(repository, tag, token)
     publish_github(repository, tag, source, commit, version, distributions, token)
     print(f"Verified crates.io publication and signed {tag}")
 
@@ -278,6 +405,8 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except (ValueError, KeyError, OSError, subprocess.CalledProcessError):
+    except PublicationError as error:
+        sys.exit(f"Release reconciliation failed ({error}). Inspect publication state before retrying.")
+    except (ValueError, KeyError, TypeError, OSError, subprocess.CalledProcessError):
         # Never print credential-bearing request or process details.
         sys.exit("Release reconciliation failed; inspect publication state before retrying")
