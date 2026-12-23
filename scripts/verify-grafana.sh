@@ -52,6 +52,7 @@ HEALTH_POLL_INTERVAL_SECONDS=2
 WORK_DIR="$(mktemp -d)"
 COMPARE_JQ="${WORK_DIR}/compare.jq"
 
+# shellcheck disable=SC2329 # Registered as the EXIT trap below.
 cleanup() {
   docker rm -f "${CONTAINER_NAME}" >/dev/null 2>&1 || true
   rm -rf "${WORK_DIR}"
@@ -246,6 +247,58 @@ def resolve($doc; $path):
   }
 JQ
 
+# Both backends use the same recursive check. For V2 this includes the
+# resource identity, every element reference and the complete nested layout.
+compare_dashboard() {
+    local name="$1" golden="$2" got_dashboard="$3"
+    local result leaves_checked containers_checked problem_count
+    result="$(jq -n \
+      --slurpfile sent "${golden}" \
+      --slurpfile got "${got_dashboard}" \
+      -f "${COMPARE_JQ}")"
+
+    leaves_checked="$(echo "${result}" | jq -r '.leaves_checked')"
+    containers_checked="$(echo "${result}" | jq -r '.containers_checked')"
+    problem_count="$(echo "${result}" | jq -r '.problems | length')"
+
+    if [ "$((leaves_checked + containers_checked))" -eq 0 ]; then
+      echo "FAIL: ${name} — 0 leaf properties and 0 empty containers found to check; the golden or the response is empty or degenerate" >&2
+      overall_status=1
+      return
+    fi
+
+    if [ "${problem_count}" -eq 0 ]; then
+      echo "PASS: ${name} — ${leaves_checked} leaf properties and ${containers_checked} empty containers checked, all preserved"
+    else
+      echo "FAIL: ${name} — Grafana dropped, altered, retyped, or blocked access to ${problem_count} of $((leaves_checked + containers_checked)) properties (${leaves_checked} leaves, ${containers_checked} empty containers):"
+      echo "${result}" | jq -r '.problems[] | "  [\(.kind)] \(.path)\n    expected: \(.expected | tojson)\n    actual:   \(.actual | tojson)"'
+      overall_status=1
+    fi
+}
+
+verify_v2() {
+  local endpoint="$BASE_URL/apis/dashboard.grafana.app/v2/namespaces/default/dashboards"
+  local file name sent got uid code
+  for file in "$GOLDEN_ROOT"/v2/*.json; do
+    name="13.0.2/v2/$(basename "$file")"
+    sent="$WORK_DIR/v2-request.json"
+    got="$WORK_DIR/v2-response.json"
+    # The equivalent Classic fixtures already exist in this namespace.
+    jq '.metadata.name |= ("v2-" + .)' "$file" >"$sent"
+    uid="$(jq -r '.metadata.name' "$sent")"
+    code="$(curl -sS -o "$got" -w '%{http_code}' -X POST "$endpoint?fieldValidation=Strict" \
+      -H "Content-Type: application/json" --data-binary @"$sent")"
+    if [ "$code" != "201" ] && [ "$code" != "200" ]; then
+      echo "FAIL: $name — V2 POST returned HTTP $code" >&2
+      cat "$got" >&2
+      overall_status=1
+      continue
+    fi
+    curl -fsS "$endpoint/$uid" >"$got"
+    compare_dashboard "$name" "$sent" "$got"
+  done
+}
+
 overall_status=0
 selected=("$@")
 verified=0
@@ -305,31 +358,13 @@ for target in "${TARGETS[@]}"; do
     got_dashboard="${WORK_DIR}/${release}-${golden_name}.got-dashboard.json"
     jq '.dashboard' "${get_response}" >"${got_dashboard}"
 
-    result="$(jq -n \
-      --slurpfile sent "${golden}" \
-      --slurpfile got "${got_dashboard}" \
-      -f "${COMPARE_JQ}")"
-
-    leaves_checked="$(echo "${result}" | jq -r '.leaves_checked')"
-    containers_checked="$(echo "${result}" | jq -r '.containers_checked')"
-    problem_count="$(echo "${result}" | jq -r '.problems | length')"
-
-    if [ "$((leaves_checked + containers_checked))" -eq 0 ]; then
-      echo "FAIL: ${name} — 0 leaf properties and 0 empty containers found to check; the golden or the response is empty or degenerate" >&2
-      overall_status=1
-      continue
-    fi
-
-    if [ "${problem_count}" -eq 0 ]; then
-      echo "PASS: ${name} — ${leaves_checked} leaf properties and ${containers_checked} empty containers checked, all preserved"
-    else
-      echo "FAIL: ${name} — Grafana dropped, altered, retyped, or blocked access to ${problem_count} of $((leaves_checked + containers_checked)) properties (${leaves_checked} leaves, ${containers_checked} empty containers):"
-      echo "${result}" | jq -r '.problems[] | "  [\(.kind)] \(.path)\n    expected: \(.expected | tojson)\n    actual:   \(.actual | tojson)"'
-      overall_status=1
-    fi
+    compare_dashboard "${name}" "${golden}" "${got_dashboard}"
   done
+  if [ "$release" = "13.0.2" ]; then
+    verify_v2
+  fi
   if [ "${VERIFY_BROWSER:-0}" = "1" ]; then
-    node "${SCRIPT_DIR}/verify-controls.cjs" "${BASE_URL}"
+    node "${SCRIPT_DIR}/verify-controls.cjs" "${BASE_URL}" "$release"
   fi
 done
 

@@ -310,6 +310,10 @@ vocab!(GRAFANA_TARGET, "Grafana target", "GrafanaTarget", [
     "v11_5" => "V11_5",
     "v13" => "V13",
 ]);
+vocab!(GRAFANA_FORMAT, "Grafana format", "GrafanaFormat", [
+    "classic" => "Classic",
+    "v2" => "V2",
+]);
 vocab!(PANEL_IDS, "panel ID scheme", "PanelIds", [
     "positional" => "Positional",
     "stable" => "Stable",
@@ -571,6 +575,8 @@ pub(crate) static DASHBOARD: Context = Context {
         key("datasource", ALL, Form::DataSource { mixed: false }),
         key("cursor_sync", ALL, Form::Enum("cursor_sync", &CURSOR_SYNC)),
         key("target", ALL, Form::Enum("target", &GRAFANA_TARGET)),
+        key("format", ALL, Form::Enum("format", &GRAFANA_FORMAT)),
+        expr("v2_layout", ALL),
         expr("schema_version", ALL),
         key("panel_ids", ALL, Form::Enum("panel_ids", &PANEL_IDS)),
         expr("version", ALL),

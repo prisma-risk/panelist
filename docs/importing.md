@@ -3,7 +3,8 @@
 Export a Classic dashboard from Grafana, or save the response from the
 dashboard-by-UID endpoint. The importer reads a local JSON file. It ignores
 the API envelope's `meta` object and leaves the input alone. V2 resources
-and duplicate JSON keys are rejected.
+and duplicate JSON keys are rejected. For [V2 output](grafana-v2.md), verify
+the generated Classic dashboard first, then select `GrafanaFormat::V2`.
 
 From the repository root, build once with the pinned Rust toolchain, including
 rustfmt. Use Python 3.10 or later. Pick a fresh destination for shell redirection.

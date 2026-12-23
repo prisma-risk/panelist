@@ -27,8 +27,8 @@ use serde::{Serialize, Serializer};
 use serde_json::Value;
 
 use crate::{
-    Annotation, BuiltInAnnotation, DataSource, Error, GrafanaTarget, Panel, ResolvedDashboard,
-    Result, Variable, grafana, validation::ValidationErrors,
+    Annotation, BuiltInAnnotation, DataSource, Error, GrafanaFormat, GrafanaTarget, Panel,
+    ResolvedDashboard, Result, Variable, grafana, validation::ValidationErrors,
 };
 
 /// How Panelist assigns numeric IDs to panels and rows that do not set one.
@@ -262,8 +262,8 @@ pub enum DashboardItem {
 /// A strongly typed dashboard authoring model.
 ///
 /// Serialization performs validation, deterministic panel/query ID assignment,
-/// and 24-column layout before producing Grafana Classic dashboard JSON for
-/// the dashboard's [`GrafanaTarget`].
+/// and layout resolution before emitting the selected [GrafanaFormat] for
+/// the dashboard's [GrafanaTarget].
 #[derive(Debug, Clone, PartialEq)]
 pub struct Dashboard {
     pub(crate) title: String,
@@ -276,6 +276,8 @@ pub struct Dashboard {
     pub(crate) editable: bool,
     pub(crate) cursor_sync: DashboardCursorSync,
     pub(crate) target: GrafanaTarget,
+    pub(crate) format: GrafanaFormat,
+    pub(crate) layout: Option<crate::v2::Layout>,
     pub(crate) schema_version: Option<u32>,
     pub(crate) panel_ids: PanelIds,
     pub(crate) version: u32,
@@ -303,6 +305,8 @@ impl Dashboard {
             editable: true,
             cursor_sync: DashboardCursorSync::Off,
             target: GrafanaTarget::default(),
+            format: GrafanaFormat::default(),
+            layout: None,
             schema_version: None,
             panel_ids: PanelIds::default(),
             version: 0,
@@ -374,10 +378,28 @@ impl Dashboard {
 
     /// Selects the Grafana release line the JSON is written for.
     ///
-    /// The target picks the emitted `schemaVersion` and gates any wire difference between releases. It defaults to [`GrafanaTarget::V13`].
+    /// The target selects the available formats and the Classic `schemaVersion` and gates any wire difference between releases. It defaults to [`GrafanaTarget::V13`].
     #[must_use]
     pub fn target(mut self, target: GrafanaTarget) -> Self {
         self.target = target;
+        self
+    }
+
+    /// Selects the output model. Defaults to [GrafanaFormat::Classic].
+    ///
+    /// V2 requires a UID and a compatible [GrafanaTarget]. Without a custom
+    /// layout, existing panels and rows become fixed grids and row groups.
+    #[must_use]
+    pub fn format(mut self, format: GrafanaFormat) -> Self {
+        self.format = format;
+        self
+    }
+
+    /// Places keyed top-level panels in a [V2 layout](crate::v2).
+    /// Select [GrafanaFormat::V2] separately. Setter order is immaterial.
+    #[must_use]
+    pub fn v2_layout(mut self, layout: impl Into<crate::v2::Layout>) -> Self {
+        self.layout = Some(layout.into());
         self
     }
 
@@ -487,7 +509,7 @@ impl Dashboard {
         grafana::resolve(self).map(|_| ())
     }
 
-    /// Validates the dashboard and returns a read-only view of it with every panel ID, query reference ID, grid position, and inherited datasource resolved.
+    /// Validates the dashboard and returns a read-only view of it with every panel ID, query reference ID, fixed grid position, and inherited datasource resolved.
     ///
     /// The view comes from the same pass that serialization uses, so it describes exactly the dashboard Grafana receives. It is meant for invariant tests and lints that would otherwise parse the emitted JSON and walk `serde_json::Value` by hand. [`ResolvedDashboard::panels`] includes panels inside collapsed rows, which a walk over the JSON's top-level `panels` array misses.
     ///

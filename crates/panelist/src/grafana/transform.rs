@@ -82,6 +82,14 @@ fn index_by_name_key<'a>(organize: &'a OrganizeFields, ordered: &'a str) -> &'a 
 }
 
 pub(crate) fn normalize_transformation(transformation: &Transformation) -> Value {
+    let (id, mut spec) = transformation_spec(transformation);
+    spec.insert("id".to_owned(), json!(id));
+    Value::Object(spec)
+}
+
+pub(super) fn transformation_spec(
+    transformation: &Transformation,
+) -> (&str, serde_json::Map<String, Value>) {
     let (id, options) = match transformation {
         Transformation::JoinByField(join) => (
             "joinByField",
@@ -172,7 +180,6 @@ pub(crate) fn normalize_transformation(transformation: &Transformation) -> Value
     };
 
     let mut output = serde_json::Map::new();
-    output.insert("id".to_owned(), json!(id));
     output.insert("options".to_owned(), options);
 
     let envelope = transformation.envelope();
@@ -183,7 +190,7 @@ pub(crate) fn normalize_transformation(transformation: &Transformation) -> Value
         output.insert("disabled".to_owned(), json!(true));
     }
 
-    Value::Object(output)
+    (id, output)
 }
 
 const fn join_mode(mode: JoinMode) -> &'static str {

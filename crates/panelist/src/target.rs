@@ -21,20 +21,28 @@
 //  limitations under the License.
 //
 
-/// The Grafana release line a dashboard is written for.
+pub(crate) const V2_API_VERSION: &str = "dashboard.grafana.app/v2";
+
+/// The JSON model emitted by a dashboard, independent of the Grafana release.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[non_exhaustive]
+pub enum GrafanaFormat {
+    /// Flat dashboard JSON, including Classic schema version and grid positions.
+    #[default]
+    Classic,
+    /// A named dashboard.grafana.app/v2 resource with separate elements and layout.
+    V2,
+}
+
+/// A verified Grafana release line. See [GrafanaFormat] for the output model.
 ///
-/// A target picks the Classic `schemaVersion` Panelist emits and is the place where any wire difference between Grafana releases is gated. Grafana runs every dashboard migration newer than the stored `schemaVersion` each time it loads the dashboard, and a save writes the migrated version back. Emitting exactly the version the running Grafana considers current means no migration rewrites the JSON on load, so the committed file and Grafana's export stay identical.
+/// | Target | Verified release | Classic schema | V2 |
+/// | --- | --- | --- | --- |
+/// | [Self::V11_5] | 11.5.2 | 40 | no |
+/// | [Self::V13] | 13.0.2 | 42 | yes |
 ///
-/// Each target names the Grafana release the committed golden dashboards are round-tripped through by `make verify-grafana`. The schema version for each comes from `DASHBOARD_SCHEMA_VERSION` in Grafana's `DashboardMigrator.ts` at that release tag:
-///
-/// | Target | Verified release | `schemaVersion` |
-/// | --- | --- | --- |
-/// | [`V11_5`](Self::V11_5) | 11.5.2 | 40 |
-/// | [`V13`](Self::V13) | 13.0.2 | 42 |
-///
-/// For what Panelist emits today, the two targets differ only in `schemaVersion`. Every other property round-trips unchanged through both releases. A future target may gate more than that, which is why the target, not a raw number, is the primary setting.
-///
-/// Releases between the targets use other numbers: 11.6, 12.0 and 12.1 consider 41 current, and 12.2 onward consider 42 current. For an unlisted release, pick the nearest older target and override the number with [`Dashboard::schema_version`](crate::Dashboard::schema_version).
+/// [crate::Dashboard::schema_version] can override the Classic schema for an
+/// intermediate release. It never enables a new resource API.
 ///
 /// ```rust
 /// use panelist::{Dashboard, GrafanaTarget};
@@ -50,7 +58,7 @@
 pub enum GrafanaTarget {
     /// Grafana 11.5.x, verified against 11.5.2. Emits `schemaVersion` 40.
     V11_5,
-    /// Grafana 13.0.x, verified against 13.0.2. Emits `schemaVersion` 42, the final Classic schema version: Grafana stopped adding Classic migrations at 42 and moves new ones into panel plugins.
+    /// Grafana 13.0.x, verified against 13.0.2. Supports V2. Classic emits `schemaVersion` 42, the final Classic schema version: Grafana stopped adding Classic migrations at 42 and moves new ones into panel plugins.
     #[default]
     V13,
 }
@@ -59,21 +67,56 @@ impl GrafanaTarget {
     /// Every supported target, oldest first.
     pub const ALL: &'static [Self] = &[Self::V11_5, Self::V13];
 
-    /// The Classic dashboard `schemaVersion` this target's Grafana considers current.
+    /// Whether this release line supports the selected output model.
     #[must_use]
-    pub const fn schema_version(self) -> u32 {
-        match self {
-            Self::V11_5 => 40,
-            Self::V13 => 42,
+    pub const fn supports(self, format: GrafanaFormat) -> bool {
+        match format {
+            GrafanaFormat::Classic => true,
+            GrafanaFormat::V2 => self.profile().v2.is_some(),
         }
     }
 
-    /// The exact Grafana release `make verify-grafana` round-trips this target's golden dashboards through.
+    /// The current Classic schema version of this release line.
+    #[must_use]
+    pub const fn schema_version(self) -> u32 {
+        self.profile().classic_schema
+    }
+
+    /// The exact Grafana release used by the live compatibility tests.
     #[must_use]
     pub const fn verified_release(self) -> &'static str {
+        self.profile().release
+    }
+
+    // The only release switch. Backends receive capabilities, never a version to compare.
+    pub(crate) const fn profile(self) -> Profile {
         match self {
-            Self::V11_5 => "11.5.2",
-            Self::V13 => "13.0.2",
+            Self::V11_5 => Profile {
+                release: "11.5.2",
+                classic_schema: 40,
+                v2: None,
+            },
+            Self::V13 => Profile {
+                release: "13.0.2",
+                classic_schema: 42,
+                v2: Some(V2Profile {
+                    api_version: V2_API_VERSION,
+                    query_version: "v0",
+                }),
+            },
         }
     }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Profile {
+    release: &'static str,
+    classic_schema: u32,
+    pub(crate) v2: Option<V2Profile>,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct V2Profile {
+    pub(crate) api_version: &'static str,
+    pub(crate) query_version: &'static str,
 }

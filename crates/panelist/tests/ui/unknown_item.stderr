@@ -1,5 +1,5 @@
 error: unknown item `timeserie` in the dashboard; did you mean `timeseries`?
-       items accepted here: `uid`, `description`, `tags`, `refresh`, `time`, `timezone`, `editable`, `datasource`, `cursor_sync`, `target`, `schema_version`, `panel_ids`, `version`, `link`, `variable`, `annotation`, `built_in_annotation`, `row`, `panel`, `panels`, `extra`, `timeseries`, `stat`, `gauge`, `table`, `text`, `bar_gauge`, `heatmap`, `keyed_table`
+       items accepted here: `uid`, `description`, `tags`, `refresh`, `time`, `timezone`, `editable`, `datasource`, `cursor_sync`, `target`, `format`, `v2_layout`, `schema_version`, `panel_ids`, `version`, `link`, `variable`, `annotation`, `built_in_annotation`, `row`, `panel`, `panels`, `extra`, `timeseries`, `stat`, `gauge`, `table`, `text`, `bar_gauge`, `heatmap`, `keyed_table`
   --> tests/ui/unknown_item.rs:29:9
    |
 29 |         timeserie "Requests" {}

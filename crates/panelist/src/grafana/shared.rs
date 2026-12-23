@@ -45,7 +45,8 @@ pub(super) fn resolve(dashboard: &mut ResolvedDashboard<'_>) -> Result<(), Valid
     let mut sources = HashMap::new();
     let mut repeated = HashSet::new();
     for panel in dashboard.panels() {
-        if panel.panel.repeat.is_some()
+        if panel.layout_repeat
+            || panel.panel.repeat.is_some()
             || panel
                 .row()
                 .is_some_and(|r| repeating_rows.contains(&r.id()))

@@ -34,6 +34,8 @@ use super::validate::validate;
 ///
 /// This is the only place those values are decided. Serialization lowers the returned view to wire JSON, and [`Dashboard::resolve`] hands the same view to callers, so what a caller inspects is what Grafana receives.
 pub(crate) fn resolve(dashboard: &Dashboard) -> Result<ResolvedDashboard<'_>, ValidationErrors> {
+    let backend = super::Backend::select(dashboard)?;
+    let local_grids = matches!(backend, super::Backend::V2(_));
     // Both passes run before either reports, so one call lists every mistake.
     let (ids, refs) = match (validate(dashboard), assign_panel_ids(dashboard)) {
         (Ok(refs), Ok(ids)) => (ids, refs),
@@ -57,7 +59,12 @@ pub(crate) fn resolve(dashboard: &Dashboard) -> Result<ResolvedDashboard<'_>, Va
     for item in &dashboard.items {
         match item {
             DashboardItem::Panel(panel) => {
-                let grid = top_level_flow.place(panel)?;
+                let grid = if dashboard.layout.is_some() {
+                    // The layout pass below places each panel in its own grid.
+                    GridPos::new(0, 0, panel.layout_width(), panel.height)
+                } else {
+                    top_level_flow.place(panel)?
+                };
                 items.push(ResolvedItem::Panel(resolve_panel(
                     panel,
                     next_id(),
@@ -71,7 +78,8 @@ pub(crate) fn resolve(dashboard: &Dashboard) -> Result<ResolvedDashboard<'_>, Va
             DashboardItem::Row(row) => {
                 current_y = top_level_flow.bottom().max(current_y);
                 let row_y = super::layout::coordinate(current_y, &row.title)?;
-                let content_y = current_y + 1;
+                // V2 row headers are containers, outside their child grid.
+                let content_y = if local_grids { 0 } else { current_y + 1 };
                 let row_id = next_id();
                 let membership = PanelRow {
                     title: &row.title,
@@ -94,7 +102,7 @@ pub(crate) fn resolve(dashboard: &Dashboard) -> Result<ResolvedDashboard<'_>, Va
                 }
 
                 // A collapsed row only occupies its header; its panels reappear below it when expanded.
-                current_y = if row.collapsed {
+                current_y = if local_grids || row.collapsed {
                     content_y
                 } else {
                     row_flow.bottom().max(content_y)
@@ -111,7 +119,14 @@ pub(crate) fn resolve(dashboard: &Dashboard) -> Result<ResolvedDashboard<'_>, Va
         }
     }
 
-    let mut resolved = ResolvedDashboard { dashboard, items };
+    let mut resolved = ResolvedDashboard {
+        backend,
+        dashboard,
+        items,
+    };
+    if let Some(layout) = &dashboard.layout {
+        super::v2::place(&mut resolved, layout)?;
+    }
     super::shared::resolve(&mut resolved)?;
     Ok(resolved)
 }
@@ -129,6 +144,8 @@ fn resolve_panel<'a>(
     let mut overrides = query_field_overrides(&queries);
     overrides.extend(panel.field_config.overrides.iter().cloned());
     ResolvedPanel {
+        responsive: false,
+        layout_repeat: false,
         panel,
         id,
         grid_pos,

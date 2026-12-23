@@ -242,6 +242,8 @@ impl Dashboard {
                 if query.hidden()
                     || !matches!(query.query_type(), None | Some(QueryType::Range))
                     || p.repeat.is_some()
+                    || panel.layout_repeat
+                    || panel.fixed_grid_pos().is_none()
                     || panel.row().is_some_and(|r| repeated_rows.contains(&r.id()))
                     || ds.kind() != expected
                     || ds.uid().trim().is_empty()

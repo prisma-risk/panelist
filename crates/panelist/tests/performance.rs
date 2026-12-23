@@ -105,6 +105,21 @@ fn rendering() {
                 black_box(serde_json::to_string(black_box(&d)).unwrap());
             },
         );
+        let resource = d.clone().format(GrafanaFormat::V2);
+        assert_eq!(
+            resource.to_json().unwrap(),
+            serde_json::to_string(&resource).unwrap()
+        );
+        compare(
+            "V2 compact",
+            3000 / count,
+            || {
+                black_box(black_box(&resource).to_json().unwrap());
+            },
+            || {
+                black_box(serde_json::to_string(black_box(&resource)).unwrap());
+            },
+        );
         compare(
             "pretty",
             3000 / count,

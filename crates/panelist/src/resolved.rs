@@ -33,18 +33,31 @@ use crate::{
     ThresholdMode, Thresholds, Transformation, Unit,
 };
 
-/// A validated dashboard with every panel ID, query reference ID, grid position, and inherited datasource resolved.
+/// A validated dashboard with every panel ID, query reference ID, fixed grid position, and inherited datasource resolved.
 ///
 /// Created by [`Dashboard::resolve`]. The view borrows the dashboard it describes and reflects exactly what serialization emits for it: both are produced by one resolution pass, so the two cannot disagree.
 ///
 /// [`ResolvedDashboard::panels`] visits every panel, including those inside collapsed rows. Grafana nests a collapsed row's panels inside the row object, so a walk over the top-level `panels` array of the JSON skips them; this view does not.
 #[derive(Debug, Clone)]
 pub struct ResolvedDashboard<'a> {
+    pub(crate) backend: crate::grafana::Backend,
     pub(crate) dashboard: &'a Dashboard,
     pub(crate) items: Vec<ResolvedItem<'a>>,
 }
 
 impl<'a> ResolvedDashboard<'a> {
+    /// The output model used during resolution.
+    #[must_use]
+    pub const fn format(&self) -> crate::GrafanaFormat {
+        self.dashboard.format
+    }
+
+    /// The custom layout, if specified. Panels are always listed in authoring order.
+    #[must_use]
+    pub fn v2_layout(&self) -> Option<&'a crate::v2::Layout> {
+        self.dashboard.layout.as_ref()
+    }
+
     /// Returns the dashboard title.
     #[must_use]
     pub fn title(&self) -> &'a str {
@@ -173,9 +186,11 @@ impl<'a> PanelRow<'a> {
     }
 }
 
-/// A panel with its assigned ID, grid position, row, inherited datasource, and resolved queries.
+/// A panel with its assigned ID, placement, row, inherited datasource, and resolved queries.
 #[derive(Debug, Clone)]
 pub struct ResolvedPanel<'a> {
+    pub(crate) responsive: bool,
+    pub(crate) layout_repeat: bool,
     pub(crate) panel: &'a Panel,
     pub(crate) id: u32,
     pub(crate) grid_pos: GridPos,
@@ -217,7 +232,19 @@ impl<'a> ResolvedPanel<'a> {
         self.panel.description.as_deref()
     }
 
-    /// Returns the panel's grid position, explicit or laid out automatically.
+    /// The position emitted for a fixed grid, local to its containing grid.
+    /// Grafana determines responsive positions at display time.
+    #[must_use]
+    pub const fn fixed_grid_pos(&self) -> Option<GridPos> {
+        if self.responsive {
+            None
+        } else {
+            Some(self.grid_pos)
+        }
+    }
+
+    /// Returns the fixed grid position. For a responsive tile this is the
+    /// authored size at the origin. Use [Self::fixed_grid_pos] to distinguish it.
     #[must_use]
     pub const fn grid_pos(&self) -> GridPos {
         self.grid_pos

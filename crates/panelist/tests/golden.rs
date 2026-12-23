@@ -140,6 +140,78 @@ fn cases() -> [(&'static str, Dashboard); 6] {
     ]
 }
 
+fn dynamic_dashboard() -> Dashboard {
+    use panelist::v2::{AutoGrid, Condition, Group, Layout, Operator, Tile, Visibility};
+    Dashboard::new("Checkout")
+        .uid("checkout-dynamic")
+        .target(GrafanaTarget::V13)
+        .format(GrafanaFormat::V2)
+        .datasource(prometheus("prometheus-main"))
+        .panel_ids(PanelIds::Stable)
+        .variable(CustomVariable::new("region", ["west", "east"]))
+        .variable(DataSourceVariable::new("logs", "loki"))
+        .variable(ConstantVariable::new("job", "checkout"))
+        .link(DashboardLink::new("Guide", "https://example.org/runbook").keep_time(true))
+        .panel(Stat::new("Health").key("health").query(promql!("up")))
+        .panel(
+            Timeseries::new("Events")
+                .key("events")
+                .query(LokiQuery::new(r#"{job="$job"}"#).datasource(loki("$logs"))),
+        )
+        .panel(
+            Text::new("Support")
+                .key("support")
+                .content("Check the runbook."),
+        )
+        .v2_layout(Layout::tabs([
+            Group::new(
+                "Overview",
+                AutoGrid::new([
+                    Tile::new("health").visibility(Visibility::show([Condition::HasData(true)])),
+                    Tile::new("events").repeat("region"),
+                ])
+                .max_columns(2)
+                .fill_screen(true),
+            ),
+            Group::new(
+                "Details",
+                Layout::rows([Group::new("Runbook", Layout::grid(["support"])).collapsed(true)]),
+            )
+            .visibility(Visibility::hide([Condition::variable(
+                "region",
+                Operator::Equals,
+                "east",
+            )])),
+        ]))
+}
+
+#[test]
+fn v2_resources_match_committed_goldens() {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/golden/v2");
+    let mut expected = Vec::new();
+    for (file, dashboard) in cases()
+        .into_iter()
+        .chain([("dynamic.json", dynamic_dashboard())])
+    {
+        let v2 = dashboard.format(GrafanaFormat::V2);
+        let bytes = format!("{}\n", v2.to_json_pretty().unwrap());
+        let path = dir.join(file);
+        if std::env::var_os("UPDATE_GOLDEN").is_some() {
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(&path, &bytes).unwrap();
+        }
+        assert_eq!(fs::read_to_string(path).unwrap(), bytes, "V2 {file}");
+        expected.push(file);
+    }
+    let mut files = fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .collect::<Vec<_>>();
+    files.sort();
+    expected.sort();
+    assert_eq!(files, expected);
+}
+
 /// The committed golden directory for `target`, relative to `tests/golden`.
 ///
 /// The default target keeps the top-level directory; every other target has a subdirectory. `scripts/verify-grafana.sh` round-trips each directory through that target's Grafana release.

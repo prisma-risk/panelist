@@ -58,24 +58,10 @@ pub(crate) fn normalize_variable(
                 variable.visibility,
                 variable.skip_url_sync,
             );
-            let expression = variable.query.expression().unwrap_or_default();
-            let ref_id = variable
-                .query
-                .options()
-                .ref_id
-                .as_deref()
-                .unwrap_or("StandardVariableQuery");
-            output.insert(
-                "query".to_owned(),
-                json!({"query": expression, "refId": ref_id}),
-            );
-            output.insert("definition".to_owned(), json!(expression));
-            if let Some(datasource) = variable
-                .datasource
-                .as_ref()
-                .or(variable.query.options().datasource.as_ref())
-                .or(default_datasource)
-            {
+            let (datasource, payload) = variable_query(variable, default_datasource);
+            output.insert("definition".to_owned(), json!(payload.query));
+            output.insert("query".to_owned(), json!(payload));
+            if let Some(datasource) = datasource {
                 output.insert("datasource".to_owned(), datasource_value(datasource));
             }
             output.insert("refresh".to_owned(), json!(variable.refresh.as_grafana()));
@@ -93,27 +79,6 @@ pub(crate) fn normalize_variable(
             output
         }
         Variable::Custom(variable) => {
-            let fallback;
-            let current = if let Some(current) = variable.current.as_ref() {
-                Some(current)
-            } else {
-                fallback = variable
-                    .values
-                    .first()
-                    .map(|value| crate::VariableSelection::new(value.clone(), value.clone()));
-                fallback.as_ref()
-            };
-            let options = variable
-                .values
-                .iter()
-                .map(|value| {
-                    json!({
-                        "selected": current.is_some_and(|current| current.value == *value),
-                        "text": value,
-                        "value": value,
-                    })
-                })
-                .collect::<Vec<_>>();
             let mut output = variable_base(
                 &variable.name,
                 "custom",
@@ -123,20 +88,7 @@ pub(crate) fn normalize_variable(
             );
             // Grafana rebuilds the choices from this string on dashboard load.
             // Escape literal commas here only, leaving options and current intact.
-            let mut query = String::new();
-            for (index, value) in variable.values.iter().enumerate() {
-                if index > 0 {
-                    query.push(',');
-                }
-                for ch in value.chars() {
-                    if ch == ',' {
-                        query.push('\\');
-                    }
-                    query.push(ch);
-                }
-            }
-            output.insert("query".to_owned(), Value::String(query));
-            output.insert("options".to_owned(), json!(options));
+            custom_options(variable, &mut output);
             output.insert("multi".to_owned(), json!(variable.multi));
             output.insert("includeAll".to_owned(), json!(variable.include_all));
             output.insert("allValue".to_owned(), json!(variable.all_value));
@@ -144,7 +96,6 @@ pub(crate) fn normalize_variable(
                 "allowCustomValue".to_owned(),
                 json!(variable.allow_custom_value),
             );
-            insert_current(&mut output, current);
             output
         }
         Variable::Constant(variable) => {
@@ -209,4 +160,74 @@ pub(crate) fn insert_current(
 
 pub(crate) fn datasource_value(datasource: &DataSource) -> Value {
     json!({"type": datasource.kind(), "uid": datasource.uid()})
+}
+
+pub(super) fn custom_options(
+    variable: &crate::CustomVariable,
+    output: &mut BTreeMap<String, Value>,
+) {
+    let fallback;
+    let current = if let Some(current) = variable.current.as_ref() {
+        Some(current)
+    } else {
+        fallback = variable
+            .values
+            .first()
+            .map(|value| crate::VariableSelection::new(value.clone(), value.clone()));
+        fallback.as_ref()
+    };
+    let options = variable
+        .values
+        .iter()
+        .map(|value| {
+            json!({
+                "selected": current.is_some_and(|current| current.value == *value),
+                "text": value,
+                "value": value,
+            })
+        })
+        .collect::<Vec<_>>();
+    let mut query = String::new();
+    for (index, value) in variable.values.iter().enumerate() {
+        if index > 0 {
+            query.push(',');
+        }
+        for ch in value.chars() {
+            if ch == ',' {
+                query.push('\\');
+            }
+            query.push(ch);
+        }
+    }
+    output.insert("query".to_owned(), Value::String(query));
+    output.insert("options".to_owned(), json!(options));
+    insert_current(output, current);
+}
+
+/// The variable editor uses a different payload and default reference ID
+/// from the panel editor in both formats.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct VariableQuery<'a> {
+    pub(super) query: &'a str,
+    ref_id: &'a str,
+}
+
+pub(super) fn variable_query<'a>(
+    variable: &'a crate::QueryVariable,
+    default: Option<&'a DataSource>,
+) -> (Option<&'a DataSource>, VariableQuery<'a>) {
+    let options = variable.query.options();
+    let source = variable
+        .datasource
+        .as_ref()
+        .or(options.datasource.as_ref())
+        .or(default);
+    (
+        source,
+        VariableQuery {
+            query: variable.query.expression().unwrap_or_default(),
+            ref_id: options.ref_id.as_deref().unwrap_or("StandardVariableQuery"),
+        },
+    )
 }
