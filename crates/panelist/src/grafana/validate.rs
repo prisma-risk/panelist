@@ -477,6 +477,24 @@ fn validate_queries(
         .is_some_and(DataSource::is_mixed);
     let mut refs = HashSet::new();
     for (query, ref_id) in panel.queries.iter().zip(effective_ref_ids(&panel.queries)) {
+        // A raw query may leave the expression out, as non-expression datasources do, but then it has to say something through its extra keys. An expression that is set must not be blank.
+        let missing_expression = match query.expression() {
+            Some(expression) => expression.trim().is_empty(),
+            None => query.raw_extra().is_none_or(BTreeMap::is_empty),
+        };
+        if missing_expression {
+            errors.push(ValidationError::MissingQueryExpression {
+                panel: panel.title.clone(),
+            });
+        }
+        if let Some(explicit) = &query.options().ref_id
+            && !refs.insert(explicit.clone())
+        {
+            errors.push(ValidationError::DuplicateQueryRefId {
+                panel: panel.title.clone(),
+                ref_id: explicit.clone(),
+            });
+        }
         if ref_id.trim().is_empty() {
             errors.push(ValidationError::BlankQueryRefId {
                 panel: panel.title.clone(),
@@ -500,24 +518,6 @@ fn validate_queries(
                     });
                 }
             }
-        }
-        // A raw query may leave the expression out, as non-expression datasources do, but then it has to say something through its extra keys. An expression that is set must not be blank.
-        let missing_expression = match query.expression() {
-            Some(expression) => expression.trim().is_empty(),
-            None => query.raw_extra().is_none_or(BTreeMap::is_empty),
-        };
-        if missing_expression {
-            errors.push(ValidationError::MissingQueryExpression {
-                panel: panel.title.clone(),
-            });
-        }
-        if let Some(explicit) = &query.options().ref_id
-            && !refs.insert(explicit.clone())
-        {
-            errors.push(ValidationError::DuplicateQueryRefId {
-                panel: panel.title.clone(),
-                ref_id: explicit.clone(),
-            });
         }
         if matches!(query, Query::Loki(_)) && query.options().query_type == Some(QueryType::Both) {
             errors.push(ValidationError::UnsupportedQueryType {
