@@ -35,8 +35,8 @@ use super::validate::validate;
 /// This is the only place those values are decided. Serialization lowers the returned view to wire JSON, and [`Dashboard::resolve`] hands the same view to callers, so what a caller inspects is what Grafana receives.
 pub(crate) fn resolve(dashboard: &Dashboard) -> Result<ResolvedDashboard<'_>, ValidationErrors> {
     // Both passes run before either reports, so one call lists every mistake.
-    let ids = match (validate(dashboard), assign_panel_ids(dashboard)) {
-        (Ok(()), Ok(ids)) => ids,
+    let (ids, refs) = match (validate(dashboard), assign_panel_ids(dashboard)) {
+        (Ok(refs), Ok(ids)) => (ids, refs),
         (validated, assigned) => {
             let mut errors = validated.err().map(|errors| errors.0).unwrap_or_default();
             errors.extend(assigned.err().unwrap_or_default());
@@ -44,6 +44,8 @@ pub(crate) fn resolve(dashboard: &Dashboard) -> Result<ResolvedDashboard<'_>, Va
         }
     };
     // `assign_panel_ids` yields IDs in emission order, which is the order this walk consumes them.
+    // Validation emits one ordered reference list per data panel, skipping row headers.
+    let mut refs = refs.into_iter();
     let mut ids = ids.into_iter();
     let mut next_id = || ids.next().unwrap_or_default();
 
@@ -59,6 +61,7 @@ pub(crate) fn resolve(dashboard: &Dashboard) -> Result<ResolvedDashboard<'_>, Va
                 items.push(ResolvedItem::Panel(resolve_panel(
                     panel,
                     next_id(),
+                    refs.next().unwrap_or_default(),
                     grid,
                     None,
                     default_datasource,
@@ -82,6 +85,7 @@ pub(crate) fn resolve(dashboard: &Dashboard) -> Result<ResolvedDashboard<'_>, Va
                     panels.push(resolve_panel(
                         panel,
                         next_id(),
+                        refs.next().unwrap_or_default(),
                         grid,
                         Some(membership),
                         default_datasource,
@@ -112,12 +116,13 @@ pub(crate) fn resolve(dashboard: &Dashboard) -> Result<ResolvedDashboard<'_>, Va
 fn resolve_panel<'a>(
     panel: &'a Panel,
     id: u32,
+    refs: Vec<String>,
     grid_pos: GridPos,
     row: Option<PanelRow<'a>>,
     default_datasource: Option<&'a DataSource>,
 ) -> ResolvedPanel<'a> {
     let datasource = panel.datasource.as_ref().or(default_datasource);
-    let queries = resolve_queries(panel, datasource);
+    let queries = resolve_queries(panel, datasource, refs);
     let mut overrides = query_field_overrides(&queries);
     overrides.extend(panel.field_config.overrides.iter().cloned());
     ResolvedPanel {

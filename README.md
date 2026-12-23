@@ -25,7 +25,6 @@ let dashboard = dashboard! {
     }
 };
 
-dashboard.validate()?;
 dashboard.write_json("service.json")?;
 # Ok::<(), panelist::Error>(())
 ```
@@ -739,12 +738,11 @@ let panel = Timeseries::new("Error ratio by route")
 ## Serialization and validation
 
 `Dashboard` implements `serde::Serialize`, so normal `serde_json` APIs work.
-The convenience methods add structured errors and file output:
+Each convenience method validates and resolves the dashboard once and returns structured errors. Use `validate()` on its own when you only need diagnostics.
 
 ```rust,no_run
 # use panelist::prelude::*;
 # let dashboard = Dashboard::new("Example");
-dashboard.validate()?;
 let compact = dashboard.to_json()?;
 let pretty = dashboard.to_json_pretty()?;
 dashboard.write_json("dashboard.json")?;
@@ -907,5 +905,11 @@ The repository is a Rust 2024 virtual workspace. Run `make ci` before sending a
 change; it checks formatting, Clippy, builds, tests, rustdoc, source headers,
 packaging, dependency licenses, and security advisories. See
 [`CONTRIBUTING.md`](CONTRIBUTING.md) for the full workflow.
+
+To benchmark serialization and unchanged directory checks, run
+`cargo test -p panelist --release --locked --test performance -- --ignored --nocapture`.
+Compare the measured medians across builds on the same machine. The reference
+column measures direct serde serialization for the JSON cases, compact JSON for the query-heavy resolution case, and in-memory rendering for directory checks.
+The filesystem cases use warm temporary directories with up to 5,000 files.
 
 Panelist is licensed under [Apache-2.0](LICENSE).
