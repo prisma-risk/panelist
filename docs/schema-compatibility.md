@@ -56,6 +56,11 @@ serialization pass:
 
 Steps 1 to 5 form one resolution pass. Its result is public as the read-only `ResolvedDashboard` from `Dashboard::resolve`, and serialization lowers that same value, so what callers inspect is what Grafana receives. `ResolvedDashboard` pairs resolved facts with authored typed values, never with wire structs, so exposing it does not freeze the wire model. Grid positions are the one Classic-specific fact in it.
 
+Struct fields retain their declared order. Dynamic object keys, including raw
+plugin options inside arrays, are sorted recursively before serialization.
+Array order is significant for panels, targets and overrides. CI compares the
+same golden bytes with the default serde_json map and with `preserve_order`.
+
 This boundary permits a future `GrafanaV2` output target to share the public
 builders while replacing only layout normalization and the wire model.
 

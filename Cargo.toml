@@ -19,7 +19,7 @@ panelist-macros = { version = "=0.4.0", path = "crates/panelist-macros" }
 proc-macro2 = "1"
 quote = "1"
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+serde_json = "1.0.140"
 syn = { version = "3", default-features = false }
 thiserror = "2"
 

@@ -36,6 +36,8 @@ jobs:
         run: cargo build --workspace --all-features --locked
       - name: Test
         run: cargo test --workspace --all-features --locked
+      - name: Check JSON ordering with unified serde_json features
+        run: cargo test -p panelist --locked --features serde_json/preserve_order --test golden --test keyed_table --test object_order
       - name: Documentation
         env:
           RUSTDOCFLAGS: -D warnings -D missing-docs
