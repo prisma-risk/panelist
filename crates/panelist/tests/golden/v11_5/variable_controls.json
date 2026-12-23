@@ -1,0 +1,102 @@
+{
+  "id": null,
+  "uid": "variable-controls",
+  "title": "Variable controls",
+  "tags": [],
+  "timezone": "browser",
+  "editable": true,
+  "graphTooltip": 0,
+  "panels": [
+    {
+      "id": 1,
+      "type": "text",
+      "title": "Selected values",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 6
+      },
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "content": "Environment = $env. Region = $region.",
+        "mode": "markdown"
+      }
+    }
+  ],
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
+  "timepicker": {},
+  "templating": {
+    "list": [
+      {
+        "allValue": null,
+        "allowCustomValue": false,
+        "current": {
+          "selected": true,
+          "text": "production",
+          "value": "production"
+        },
+        "hide": 2,
+        "includeAll": false,
+        "multi": false,
+        "name": "env",
+        "options": [
+          {
+            "selected": true,
+            "text": "production",
+            "value": "production"
+          },
+          {
+            "selected": false,
+            "text": "canary",
+            "value": "canary"
+          }
+        ],
+        "query": "production,canary",
+        "skipUrlSync": false,
+        "type": "custom"
+      },
+      {
+        "allValue": null,
+        "allowCustomValue": false,
+        "current": {
+          "selected": true,
+          "text": "north,west",
+          "value": "north,west"
+        },
+        "hide": 0,
+        "includeAll": false,
+        "label": "Region",
+        "multi": false,
+        "name": "region",
+        "options": [
+          {
+            "selected": true,
+            "text": "north,west",
+            "value": "north,west"
+          },
+          {
+            "selected": false,
+            "text": "south",
+            "value": "south"
+          }
+        ],
+        "query": "north\\,west,south",
+        "skipUrlSync": false,
+        "type": "custom"
+      }
+    ]
+  },
+  "annotations": {
+    "list": []
+  },
+  "schemaVersion": 40,
+  "version": 0,
+  "links": []
+}

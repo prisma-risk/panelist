@@ -73,7 +73,28 @@ builders while replacing only layout normalization and the wire model.
 - Raw query/panel/extra values are best-effort escape hatches and cannot carry
   the same cross-version compatibility guarantee as typed properties.
 
-## Current import proof
+## Verification today
+
+The cases in `tests/golden.rs` cover basic panels, route performance, stable IDs,
+panel features, keyed tables and variable controls. The test checks the file
+inventory of each target. The verifier discovers all default golden files and
+requires a counterpart for every release.
+
+Run `make verify-grafana` with Docker and jq. CI also runs a browser check per
+release. With Google Chrome, npm and Node installed, run the same check locally.
+
+```sh
+driver=$(mktemp -d)
+npm install --prefix "$driver" --ignore-scripts playwright-core@1.56.1
+NODE_PATH="$driver/node_modules" VERIFY_BROWSER=1 make verify-grafana
+```
+
+Grafana Classic stores 0 for a visible selector, 1 for the value alone and 2
+for a hidden selector. The variable test verifies interpolation after the UI
+rebuilds the custom choices from their escaped query. Earlier versions wrote
+1 for `hidden(true)`. Migrate to `VariableVisibility::ValueOnly` for that behavior.
+
+## Historical import proof
 
 On 2026-10-17, every committed golden dashboard was rendered for each target and round-tripped through that target's release: the goldens in [`tests/golden/v11_5`](../crates/panelist/tests/golden/v11_5) through `grafana/grafana-oss:11.5.2`, and the goldens in [`tests/golden`](../crates/panelist/tests/golden) through `grafana/grafana-oss:13.0.2`. The script checks that each container reports exactly the expected version before posting anything. All eight round trips came back with zero dropped, altered, retyped, or blocked properties:
 
@@ -161,4 +182,4 @@ blocked properties**:
   options (color scheme, color steps, cell gap, calculate, and Y axis unit
   and placement).
 
-Run `make verify-grafana` to reproduce this check locally, or `scripts/verify-grafana.sh 11.5.2` for one release. Set `VERIFY_GRAFANA_PORT` when port 3000 is taken. It needs Docker and network access, which is why it is not part of `make ci` or the CI workflow; wiring it into CI remains a roadmap item.
+Run `make verify-grafana` to reproduce this check locally, or `scripts/verify-grafana.sh 11.5.2` for one release. Set `VERIFY_GRAFANA_PORT` when port 3000 is taken. The live check runs as a separate CI job and requires Docker and network access.

@@ -23,9 +23,7 @@
 
 //! The keyed table builder.
 //!
-//! A keyed table must lower into exactly the panel an author could write by hand: plain queries, transformations, and overrides. The model tests below hold it to that by comparing whole `Panel` values, the wire tests pin the Grafana field names it relies on, and the golden pins the full output.
-
-use std::{fs, path::PathBuf};
+//! A keyed table must lower into exactly the panel an author could write by hand: plain queries, transformations, and overrides. The model tests below hold it to that by comparing whole `Panel` values, the wire tests pin the Grafana field names it relies on, and the golden in `golden.rs` pins the full output.
 
 use panelist::{ValidationError, prelude::*};
 use serde_json::{Value, json};
@@ -436,64 +434,4 @@ fn a_valid_keyed_table_validates() {
             .column(Column::trend("Trend", promql!(P95), Reducer::Last)),
     );
     assert_eq!(errors, []);
-}
-
-// ---------------------------------------------------------------------------
-// Golden.
-// ---------------------------------------------------------------------------
-
-/// Two keyed tables covering what `route_performance` does not: a renamed key, a single value column named plain `Value`, and table-level settings composing with the lowering.
-fn keyed_table_dashboard() -> Dashboard {
-    Dashboard::new("Keyed tables")
-        .uid("keyed-tables")
-        .datasource(prometheus("prometheus-main"))
-        .row(
-            Row::new("Routes")
-                .panel(
-                    Table::new("Traffic by route")
-                        .width(12)
-                        .sort_by("RPS", SortDirection::Descending)
-                        .keyed("route")
-                        .key_name("Route")
-                        .column(Column::new("RPS", promql!(RPS)).unit(Unit::RequestsPerSecond))
-                        .column(
-                            Column::trend("Traffic", promql!(RPS), Reducer::Mean)
-                                .unit(Unit::RequestsPerSecond)
-                                .cell(SparklineCell::new().line_width(1.0)),
-                        ),
-                )
-                .panel(
-                    Table::new("Errors by route")
-                        .width(12)
-                        .cell(TableCellType::ColoredText)
-                        .override_field(FieldOverride::by_name("5xx").decimals(2))
-                        .transform(SortBy::desc("5xx"))
-                        .keyed("route")
-                        .column(Column::new("RPS", promql!(RPS)).unit(Unit::RequestsPerSecond))
-                        .column(
-                            Column::new("5xx", promql!(ERRORS))
-                                .unit(Unit::RequestsPerSecond)
-                                .thresholds(
-                                    Thresholds::absolute(Color::Green)
-                                        .step(0.0, Color::Green)
-                                        .step(0.5, Color::Red),
-                                ),
-                        ),
-                ),
-        )
-}
-
-#[test]
-fn keyed_tables_match_the_committed_golden_file() {
-    let dashboard = keyed_table_dashboard();
-    dashboard.validate().unwrap();
-    let actual = format!("{}\n", dashboard.to_json_pretty().unwrap());
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/golden/keyed_table.json");
-
-    if std::env::var_os("UPDATE_GOLDEN").is_some() {
-        fs::write(&path, &actual).unwrap();
-    }
-
-    let expected = fs::read_to_string(path).unwrap();
-    assert_eq!(actual, expected);
 }
