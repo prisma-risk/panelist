@@ -962,6 +962,24 @@ are separate modules so a future V2 serializer can preserve the DSL and
 builders. See [the schema strategy](https://github.com/prisma-risk/panelist/blob/main/docs/schema-compatibility.md)
 for scope and references.
 
+## Import a Classic dashboard
+
+Generate Rust builders from a local Grafana export or dashboard API response.
+Run from the repository root with the workspace toolchain and Python 3.
+
+```bash
+cargo build --locked -p panelist
+python3 scripts/import_dashboard.py dashboard.json > imported.rs
+```
+
+The [importer](docs/importing.md) starts with stat, time series, text and
+Prometheus queries. It preserves explicit panel IDs and positions, compiles
+the generated Rust offline, and compares the rendered dashboard to the
+original. Exit code 0 means the normalized JSON matched. Code 2 leaves a
+draft on stdout and lists unsupported or changed paths on stderr. Code 1
+means input, compilation, validation or execution failed. Review the report
+before replacing an existing dashboard.
+
 ## Examples
 
 Six runnable examples live in [`crates/panelist/examples`](crates/panelist/examples),

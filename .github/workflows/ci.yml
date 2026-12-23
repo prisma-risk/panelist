@@ -34,6 +34,8 @@ jobs:
         run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
       - name: Build
         run: cargo build --workspace --all-features --locked
+      - name: Round-trip the Classic importer
+        run: python3 -m unittest discover -s scripts -p 'test_import*.py'
       - name: Test
         run: cargo test --workspace --all-features --locked
       - name: Check JSON ordering with unified serde_json features
