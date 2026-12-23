@@ -42,6 +42,7 @@ mod vocabulary;
 mod wire;
 
 pub(crate) use query::effective_ref_ids;
+pub(crate) use references::variable_references;
 pub(crate) use resolve::resolve;
 pub(crate) use wire::NormalizedDashboard;
 
