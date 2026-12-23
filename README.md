@@ -865,6 +865,10 @@ In `dashboard!`, write `target: v11_5;` or `target: v13;`.
 
 `make verify-grafana` round-trips every golden dashboard through each target release. CI also opens the variable fixture in Chrome, checks the hidden selector and comma-containing value, and changes the region to check interpolation. See [local verification](docs/schema-compatibility.md#verification-today). For another release, pick the nearest older target and override the number with `.schema_version(N)`; that changes only the number.
 
+Committed JSON stays byte-stable if another dependency enables
+`serde_json/preserve_order`. Panelist sorts nested object keys, including raw
+plugin values, while preserving array order and the order of Classic fields.
+
 The authoring model, layout/normalization pass, and Grafana serialization model
 are separate modules so a future V2 serializer can preserve the DSL and
 builders. See [the schema strategy](https://github.com/prisma-risk/panelist/blob/main/docs/schema-compatibility.md)
