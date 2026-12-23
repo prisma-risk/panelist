@@ -111,7 +111,9 @@ pub(crate) fn resolve(dashboard: &Dashboard) -> Result<ResolvedDashboard<'_>, Va
         }
     }
 
-    Ok(ResolvedDashboard { dashboard, items })
+    let mut resolved = ResolvedDashboard { dashboard, items };
+    super::shared::resolve(&mut resolved)?;
+    Ok(resolved)
 }
 
 fn resolve_panel<'a>(

@@ -33,6 +33,7 @@ mod panel;
 mod query;
 mod references;
 mod resolve;
+mod shared;
 mod transform;
 mod validate;
 mod validate_options;

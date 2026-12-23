@@ -271,10 +271,17 @@ pub struct ResolvedQuery<'a> {
     pub(crate) query: &'a Query,
     pub(crate) ref_id: String,
     pub(crate) datasource: Option<&'a DataSource>,
+    pub(crate) source_panel_id: Option<u32>,
     pub(crate) panel_min_interval: Option<&'a str>,
 }
 
 impl<'a> ResolvedQuery<'a> {
+    /// The resolved source panel ID of a [`crate::DashboardQuery`].
+    #[must_use]
+    pub const fn source_panel_id(&self) -> Option<u32> {
+        self.source_panel_id
+    }
+
     /// Returns the authored query, for matching on its datasource family.
     #[must_use]
     pub const fn query(&self) -> &'a Query {
@@ -289,7 +296,7 @@ impl<'a> ResolvedQuery<'a> {
         &self.ref_id
     }
 
-    /// Returns the query expression, or `None` for a [`crate::RawQuery`] built without one.
+    /// Returns the query expression, or `None` for a shared result or [`crate::RawQuery`] built without one.
     #[must_use]
     pub fn expression(&self) -> Option<&'a str> {
         self.query.expression()
@@ -329,7 +336,7 @@ impl<'a> ResolvedQuery<'a> {
     pub fn format(&self) -> Option<PrometheusFormat> {
         match self.query {
             Query::Prometheus(query) => Some(query.format.unwrap_or_default()),
-            Query::Loki(_) | Query::Raw(_) => None,
+            Query::Loki(_) | Query::Raw(_) | Query::Dashboard(_) => None,
         }
     }
 

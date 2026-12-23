@@ -569,6 +569,31 @@ let panel = Timeseries::new("Requests and error logs")
 
 In the DSL, `datasource: mixed;` does the same on a panel.
 
+### Sharing query results
+
+Give a source panel a key and read its results with the built-in
+[Dashboard datasource](https://grafana.com/docs/grafana/latest/visualizations/panels-visualizations/query-transform-data/share-query/).
+The consumer follows the source's resolved ID even when you reorder panels.
+
+```rust
+use panelist::prelude::*;
+
+let d = Dashboard::new("Requests").datasource(prometheus("metrics"))
+    .panel(Timeseries::new("Traffic").key("traffic")
+        .query(promql!("sum(rate(requests_total[$__rate_interval]))")))
+    .panel(Stat::new("Summary").query(DashboardQuery::from_panel("traffic")));
+d.validate()?;
+# Ok::<(), panelist::Error>(())
+```
+
+In `dashboard!` use `query: DashboardQuery::from_panel("traffic");`. Add
+`.with_transforms(true)` to include source transformations. A consumer has
+one target and selects its datasource automatically. The source must have a
+unique explicit key, queries and a nonzero ID. References may point forward.
+Cycles and repeated panels or rows are rejected. Inspect
+`ResolvedQuery::source_panel_id()` to see the resolved ID. Share only when
+the source's time range, step and evaluation mode suit both visualizations.
+
 The typed API covers:
 
 - dashboards, rows, datasources, time ranges, links, and persisted variable

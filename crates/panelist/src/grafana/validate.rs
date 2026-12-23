@@ -271,7 +271,7 @@ fn validate_variable_references(dashboard: &Dashboard, errors: &mut Vec<Validati
 fn check_query(references: &mut References<'_>, query: &Query, errors: &mut Vec<ValidationError>) {
     let leeway = match query {
         Query::Raw(_) => Leeway::PluginMacros,
-        Query::Prometheus(_) | Query::Loki(_) => Leeway::None,
+        Query::Prometheus(_) | Query::Loki(_) | Query::Dashboard(_) => Leeway::None,
     };
     if let Some(expression) = query.expression() {
         references.check("query expression", expression, leeway, errors);
@@ -498,7 +498,10 @@ fn validate_queries(
         // A raw query may leave the expression out, as non-expression datasources do, but then it has to say something through its extra keys. An expression that is set must not be blank.
         let missing_expression = match query.expression() {
             Some(expression) => expression.trim().is_empty(),
-            None => query.raw_extra().is_none_or(BTreeMap::is_empty),
+            None => {
+                !matches!(query, Query::Dashboard(_))
+                    && query.raw_extra().is_none_or(BTreeMap::is_empty)
+            }
         };
         if missing_expression {
             errors.push(ValidationError::MissingQueryExpression {

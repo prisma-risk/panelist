@@ -206,6 +206,16 @@ pub enum ValidationError {
         /// Panel title.
         panel: String,
     },
+    /// A Dashboard datasource reference cannot identify one usable source.
+    #[error("panel {panel:?} cannot share results from {key:?} ({reason})")]
+    InvalidDashboardQuery {
+        /// Consumer panel title.
+        panel: String,
+        /// Source key.
+        key: String,
+        /// Reason the reference is invalid.
+        reason: &'static str,
+    },
     /// A Loki query asks for [`crate::QueryType::Both`]. Loki has no combined range-and-instant mode, so the query would silently run as instant only.
     #[error(
         "panel \"{panel}\": Loki query \"{ref_id}\" asks for both range and instant results, which Loki cannot run as one query; split it into two queries"
