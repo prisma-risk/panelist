@@ -23,7 +23,7 @@
 
 //! Rendering a set of dashboards into a directory, and checking that directory in CI.
 //!
-//! A dashboards-as-code repository usually commits the generated JSON next to the Rust that produces it, so reviewers see the wire diff and Grafana can provision the files directly. That needs two operations: write every dashboard into a directory, and fail CI when the committed directory no longer matches the code. [`DashboardSet`] does both.
+//! A dashboards-as-code repository usually commits the generated JSON next to the Rust that produces it, so reviewers see the wire diff and Grafana can provision the files directly. Use [`DashboardSet::plan_dir`] to review changes, [`DashboardSet::write_dir`] to apply them and [`DashboardSet::check_dir`] to detect byte drift in CI.
 //!
 //! Each dashboard is written to `<uid>.json` as validated, pretty-printed JSON with a trailing newline, the same bytes [`Dashboard::write_json`] produces. The directory belongs to the set: any other `.json` file directly inside it is an orphan, typically left behind by a renamed or deleted dashboard. Files with other extensions, hidden temporary files, and subdirectories are never touched.
 //!
@@ -66,6 +66,10 @@ use std::{
 use thiserror::Error;
 
 use crate::Dashboard;
+
+mod plan;
+mod write;
+pub use plan::{DirectoryChange, DirectoryPlan};
 
 /// An ordered set of dashboards rendered together into one directory.
 ///
@@ -177,28 +181,27 @@ impl DashboardSet {
 
     /// Renders the set into `dir`, creating it if needed, so that [`check_dir`](Self::check_dir) passes afterwards.
     ///
-    /// Orphaned `.json` files are deleted first. A file whose contents already match is left untouched, so its modification time does not change. Every other file is written to a hidden temporary file and renamed into place, so a process watching the directory, such as Grafana's file provisioner, never reads a half-written dashboard. Nothing is written or deleted when the set fails to render.
+    /// Preflight every destination and stage all changed files before replacing
+    /// any. Replacements are atomic per file. A later rename failure can leave
+    /// earlier replacements in place, but pruning only starts after all succeed.
+    /// Use one writer per directory.
     pub fn write_dir(&self, dir: impl AsRef<Path>) -> Result<WriteReport, RenderError> {
-        let dir = dir.as_ref();
-        let files = self.render()?;
-        fs::create_dir_all(dir).map_err(|source| io_error(dir, source))?;
+        write::prepare(self, dir.as_ref())?.apply(true)
+    }
 
-        let mut report = WriteReport::default();
-        // Orphans go first. On a case-insensitive filesystem an orphan such as `ops.json` can be the same file as the expected `Ops.json`; deleting it before writing leaves the correctly spelled file behind, where deleting after writing would delete the dashboard just written.
-        for orphan in orphans(dir, &files)? {
-            fs::remove_file(&orphan).map_err(|source| io_error(&orphan, source))?;
-            report.removed.push(orphan);
-        }
-        for (name, contents) in &files {
-            let path = dir.join(name);
-            if read_existing(&path)?.as_deref() == Some(contents.as_bytes()) {
-                report.unchanged.push(path);
-                continue;
-            }
-            write_atomically(dir, name, contents)?;
-            report.written.push(path);
-        }
-        Ok(report)
+    /// Writes only this set's files and keeps unrelated JSON in a shared directory.
+    /// [`check_dir`](Self::check_dir) still checks exclusive ownership.
+    pub fn write_dir_keep_orphans(
+        &self,
+        dir: impl AsRef<Path>,
+    ) -> Result<WriteReport, RenderError> {
+        write::prepare(self, dir.as_ref())?.apply(false)
+    }
+
+    /// Previews [`write_dir`](Self::write_dir) without creating the directory or writing any files.
+    /// The plan is informational. Writes always perform a fresh preflight.
+    pub fn plan_dir(&self, dir: impl AsRef<Path>) -> Result<DirectoryPlan, RenderError> {
+        plan::describe(self, write::prepare(self, dir.as_ref())?)
     }
 
     /// Fails unless `dir` holds exactly what [`write_dir`](Self::write_dir) would write.
@@ -272,22 +275,22 @@ fn orphans(dir: &Path, files: &BTreeMap<String, String>) -> Result<Vec<PathBuf>,
 }
 
 fn read_existing(path: &Path) -> Result<Option<Vec<u8>>, RenderError> {
+    match fs::symlink_metadata(path) {
+        Ok(meta) if !meta.is_file() => {
+            return Err(io_error(
+                path,
+                io::Error::new(io::ErrorKind::InvalidInput, "expected a regular file"),
+            ));
+        }
+        Ok(_) => {}
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(io_error(path, e)),
+    }
     match fs::read(path) {
         Ok(bytes) => Ok(Some(bytes)),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(source) => Err(io_error(path, source)),
     }
-}
-
-fn write_atomically(dir: &Path, name: &str, contents: &str) -> Result<(), RenderError> {
-    let temporary = dir.join(format!(".{name}.tmp"));
-    let path = dir.join(name);
-    fs::write(&temporary, contents).map_err(|source| io_error(&temporary, source))?;
-    fs::rename(&temporary, &path).map_err(|source| {
-        // Best effort: the rename error is the one worth reporting.
-        let _ = fs::remove_file(&temporary);
-        io_error(&path, source)
-    })
 }
 
 fn io_error(path: &Path, source: io::Error) -> RenderError {
