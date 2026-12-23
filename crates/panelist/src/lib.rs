@@ -60,6 +60,7 @@ mod grafana;
 mod heatmap;
 mod keyed_table;
 mod link;
+pub mod lint;
 mod macros;
 mod panel;
 mod promql;

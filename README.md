@@ -907,6 +907,31 @@ fn check(dashboard: &Dashboard) -> panelist::Result<()> {
 
 The view comes from the same pass that serialization runs, so it shows exactly what Grafana receives. Panel IDs, query reference IDs, and grid positions are filled in. Each panel and query reports the datasource it actually inherits. `panels()` also visits panels inside collapsed rows, which a walk over the JSON's top-level `panels` array silently skips. Units, colors, thresholds, and override matchers stay typed values, not strings to compare.
 
+### Opt-in policy checks
+
+`Dashboard::lint()` returns findings with a stable rule ID, UID, row, panel ID
+and key, and query reference where applicable. It checks unused variables,
+known Prometheus/Loki datasource mismatches, repeated range requests,
+missing units or thresholds and suspicious fractional percentage scales.
+It has no effect on validation or generated JSON.
+
+```rust
+use panelist::{Dashboard, lint::Rule};
+
+let dashboard = Dashboard::new("Service");
+let report = dashboard.lint()?.ignore(Rule::MissingThresholds);
+for finding in report.findings() {
+    println!("{} {}", finding.rule.id(), finding.message);
+}
+report.strict()?;
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+Use `strict()` to fail CI on remaining findings. A range match is a suggestion
+to review reuse. Plugin-specific variable uses can be invisible to the linter,
+and values above 100% can be intentional. Use `ignore` to adapt the rules to
+your project.
+
 ## Grafana compatibility
 
 Panelist emits Grafana Classic dashboard JSON. Classic remains importable and exportable in Grafana 13, works with file provisioning, and retains the numeric panel IDs and `gridPos` behavior that Panelist automates. Grafana's newer V2 resource model uses a different layout representation.

@@ -185,7 +185,7 @@ macro_rules! impl_query_builder {
 }
 
 /// The response shape a Prometheus query asks Grafana to produce.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
 pub enum PrometheusFormat {
     /// One series per label set. Grafana's default.
     #[default]
