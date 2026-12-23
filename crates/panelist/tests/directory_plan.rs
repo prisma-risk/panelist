@@ -152,3 +152,19 @@ fn byte_drift_and_invalid_json_remain_reviewable() -> Test {
     );
     Ok(())
 }
+
+#[test]
+#[cfg(unix)]
+fn preflight_rejects_nonregular_targets_without_reading_through_them() -> Test {
+    let dir = tempfile::tempdir()?;
+    let p = dir.path();
+    let d = set("new");
+    fs::write(p.join("old.json"), &d.render()?["new.json"])?;
+    std::os::unix::fs::symlink("old.json", p.join("new.json"))?;
+    assert!(d.plan_dir(p).is_err());
+    assert!(d.check_dir(p).is_err());
+    assert!(d.write_dir(p).is_err());
+    assert!(p.join("old.json").is_file());
+    assert!(p.join("new.json").is_symlink());
+    Ok(())
+}

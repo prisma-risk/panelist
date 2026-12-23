@@ -210,12 +210,17 @@ impl DashboardSet {
     pub fn check_dir(&self, dir: impl AsRef<Path>) -> Result<(), RenderError> {
         let dir = dir.as_ref();
         let files = self.render()?;
+        let listing = scan_dir(dir, &files)?;
         let mut report = StaleReport {
-            orphaned: orphans(dir, &files)?,
+            orphaned: listing.obsolete,
             ..StaleReport::default()
         };
         for (name, contents) in &files {
             let path = dir.join(name);
+            if !listing.present.contains(name.as_str()) {
+                report.missing.push(path);
+                continue;
+            }
             match read_existing(&path)? {
                 None => report.missing.push(path),
                 Some(existing) if existing != contents.as_bytes() => report.stale.push(path),
@@ -242,50 +247,57 @@ impl Extend<Dashboard> for DashboardSet {
     }
 }
 
-/// `.json` files directly inside `dir` that the set would not write, sorted.
-fn orphans(dir: &Path, files: &BTreeMap<String, String>) -> Result<Vec<PathBuf>, RenderError> {
+/// Directory entry types and exact spellings from one pass. Borrow names
+/// from the rendered map, so unchanged files need no additional metadata lookup.
+#[derive(Default)]
+struct Listing<'a> {
+    present: std::collections::HashSet<&'a str>,
+    obsolete: Vec<PathBuf>,
+}
+
+fn scan_dir<'a>(
+    dir: &Path,
+    files: &'a BTreeMap<String, String>,
+) -> Result<Listing<'a>, RenderError> {
     let entries = match fs::read_dir(dir) {
         Ok(entries) => entries,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Listing::default()),
         Err(source) => return Err(io_error(dir, source)),
     };
-    let mut orphans = Vec::new();
+    let mut listing = Listing::default();
     for entry in entries {
         let entry = entry.map_err(|source| io_error(dir, source))?;
-        let path = entry.path();
-        let is_file = entry
+        let name = entry.file_name();
+        let wanted = name.to_str().and_then(|n| files.get_key_value(n));
+        let regular = entry
             .file_type()
-            .map_err(|source| io_error(&path, source))?
+            .map_err(|e| io_error(&entry.path(), e))?
             .is_file();
-        let is_json = path
-            .extension()
-            .is_some_and(|extension| extension == "json");
-        if is_file
-            && is_json
-            && !entry
-                .file_name()
-                .to_str()
-                .is_some_and(|name| files.contains_key(name))
+        if let Some((key, _)) = wanted {
+            if !regular {
+                return Err(invalid_destination(&entry.path()));
+            }
+            listing.present.insert(key.as_str());
+        } else if regular
+            && Path::new(&name)
+                .extension()
+                .is_some_and(|ext| ext == "json")
         {
-            orphans.push(path);
+            listing.obsolete.push(entry.path());
         }
     }
-    orphans.sort();
-    Ok(orphans)
+    listing.obsolete.sort();
+    Ok(listing)
+}
+
+fn invalid_destination(path: &Path) -> RenderError {
+    io_error(
+        path,
+        io::Error::new(io::ErrorKind::InvalidInput, "expected a regular file"),
+    )
 }
 
 fn read_existing(path: &Path) -> Result<Option<Vec<u8>>, RenderError> {
-    match fs::symlink_metadata(path) {
-        Ok(meta) if !meta.is_file() => {
-            return Err(io_error(
-                path,
-                io::Error::new(io::ErrorKind::InvalidInput, "expected a regular file"),
-            ));
-        }
-        Ok(_) => {}
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
-        Err(e) => return Err(io_error(path, e)),
-    }
     match fs::read(path) {
         Ok(bytes) => Ok(Some(bytes)),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),

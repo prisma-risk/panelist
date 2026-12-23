@@ -22,14 +22,16 @@
 //
 
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::BTreeMap,
     fs::{self, File},
     io::{self, Write},
     path::{Path, PathBuf},
     sync::atomic::{AtomicU64, Ordering},
 };
 
-use super::{DashboardSet, RenderError, WriteReport, io_error, orphans, read_existing};
+use super::{
+    DashboardSet, RenderError, WriteReport, invalid_destination, io_error, read_existing, scan_dir,
+};
 
 pub(super) struct Prepared<'a> {
     dir: &'a Path,
@@ -42,32 +44,44 @@ pub(super) struct Prepared<'a> {
 
 pub(super) fn prepare<'a>(set: &DashboardSet, dir: &'a Path) -> Result<Prepared<'a>, RenderError> {
     let files = set.render()?;
-    let obsolete = orphans(dir, &files)?;
-    // A case-only rename can read through the old name on an insensitive
-    // volume. Only trust byte equality when the directory spelling matches.
-    let mut names = BTreeSet::new();
-    if !obsolete.is_empty() {
-        for entry in fs::read_dir(dir).map_err(|e| io_error(dir, e))? {
-            names.insert(entry.map_err(|e| io_error(dir, e))?.file_name());
-        }
-    }
+    let listing = scan_dir(dir, &files)?;
+    let obsolete = listing.obsolete;
     let mut changes = BTreeMap::new();
     let mut aliases = BTreeMap::new();
     let mut unchanged = Vec::new();
     for (name, contents) in &files {
         let path = dir.join(name);
-        let mut existing = read_existing(&path)?;
-        if existing.is_some() && !obsolete.is_empty() && !names.contains(std::ffi::OsStr::new(name))
-        {
-            if let Some(old) = obsolete.iter().find(|p| {
-                p.file_name()
-                    .and_then(|n| n.to_str())
-                    .is_some_and(|n| n.eq_ignore_ascii_case(name))
-            }) {
-                aliases.insert(old.clone(), path.clone());
+        let existing = if listing.present.contains(name.as_str()) {
+            read_existing(&path)?
+        } else {
+            // On case-insensitive volumes a differently spelled path can still
+            // resolve to an existing entry. Check only missing exact names.
+            match fs::symlink_metadata(&path) {
+                Ok(meta) if !meta.is_file() => return Err(invalid_destination(&path)),
+                Ok(_) => {
+                    let old = obsolete
+                        .iter()
+                        .find(|p| {
+                            p.file_name()
+                                .and_then(|n| n.to_str())
+                                .is_some_and(|n| n.eq_ignore_ascii_case(name))
+                        })
+                        .ok_or_else(|| {
+                            io_error(
+                                &path,
+                                io::Error::new(
+                                    io::ErrorKind::AlreadyExists,
+                                    "destination aliases another file",
+                                ),
+                            )
+                        })?;
+                    aliases.insert(old.clone(), path.clone());
+                }
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                Err(e) => return Err(io_error(&path, e)),
             }
-            existing = None;
-        }
+            None
+        };
         if existing.as_deref() == Some(contents.as_bytes()) {
             unchanged.push(path);
         } else {
