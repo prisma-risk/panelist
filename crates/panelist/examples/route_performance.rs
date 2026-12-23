@@ -191,7 +191,6 @@ fn main() -> panelist::Result<()> {
         }
     };
 
-    dashboard.validate()?;
     println!("{}", dashboard.to_json_pretty()?);
     Ok(())
 }

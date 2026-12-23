@@ -60,7 +60,6 @@ fn main() -> panelist::Result<()> {
         .datasource(prometheus("prometheus"))
         .row(Row::new("Latency").panel(latency));
 
-    dashboard.validate()?;
     println!("{}", dashboard.to_json_pretty()?);
     Ok(())
 }

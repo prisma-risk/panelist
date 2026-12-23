@@ -59,12 +59,13 @@ pub(crate) fn effective_ref_ids(queries: &[Query]) -> Vec<String> {
 pub(crate) fn resolve_queries<'a>(
     panel: &'a Panel,
     panel_datasource: Option<&'a DataSource>,
+    refs: Vec<String>,
 ) -> Vec<ResolvedQuery<'a>> {
     let panel_min_interval = panel.query_options.min_interval.as_deref();
     panel
         .queries
         .iter()
-        .zip(effective_ref_ids(&panel.queries))
+        .zip(refs)
         .map(|(query, ref_id)| ResolvedQuery {
             query,
             ref_id,

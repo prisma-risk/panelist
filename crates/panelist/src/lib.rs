@@ -45,7 +45,6 @@
 //!     }
 //! };
 //!
-//! dashboard.validate()?;
 //! let json = dashboard.to_json_pretty()?;
 //! assert!(json.contains("http_requests_total"));
 //! # Ok::<(), panelist::Error>(())
