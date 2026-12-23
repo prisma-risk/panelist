@@ -205,7 +205,8 @@ impl Column {
 ///
 /// - Columns are Prometheus queries, because the field naming above is the Prometheus datasource's.
 /// - A query that returns no series contributes no frame. If every value column but one comes back empty, Grafana names the survivor plain `Value`, and that column loses its header.
-/// - The `dashboard!` macro has no keyed-table syntax yet. Build the table here and add it to a row with `panels: [..];`.
+///
+/// The [`dashboard!` macro](crate::dashboard!) supports keyed tables. You can also add a builder to a row with `panels: [..];`.
 ///
 /// # Validation
 ///

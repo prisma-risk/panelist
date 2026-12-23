@@ -120,6 +120,14 @@ pub enum ValidationError {
         /// Invalid width.
         width: u16,
     },
+    /// Automatic layout cannot represent a panel or row's starting coordinate.
+    #[error("layout for {title:?} needs y={y}, beyond 65535")]
+    LayoutOverflow {
+        /// Panel or row title.
+        title: String,
+        /// Required grid position.
+        y: u32,
+    },
     /// A panel height is zero.
     #[error("panel \"{panel}\": height must be at least 1, got {height}")]
     InvalidPanelHeight {

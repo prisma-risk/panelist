@@ -59,14 +59,19 @@ impl From<&DataLink> for GrafanaDataLink {
     }
 }
 
-/// Grafana's `urlUtil.appendQueryToUrl` (`packages/grafana-data/src/utils/url.ts`).
+/// Keep navigation fragments after the entire query, even when they contain '?'.
 fn append_query(url: &mut String, query: &str) {
-    match url.find('?') {
-        Some(position) if url.len() - position > 1 => url.push('&'),
-        Some(_) => {}
-        None => url.push('?'),
-    }
-    url.push_str(query);
+    let end = url.find('#').unwrap_or(url.len());
+    let prefix = &url[..end];
+    let separator = if !prefix.contains('?') {
+        "?"
+    } else if prefix.ends_with(['?', '&']) {
+        ""
+    } else {
+        "&"
+    };
+    url.insert_str(end, query);
+    url.insert_str(end, separator);
 }
 
 pub(crate) fn data_links_value(links: &[DataLink]) -> serde_json::Value {

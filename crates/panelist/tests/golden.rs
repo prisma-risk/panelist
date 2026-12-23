@@ -313,7 +313,7 @@ fn route_performance_dashboard() -> Dashboard {
         }
 
         row "Routes" {
-            // One row per route, one column per query. The keyed table owns the reference IDs, the join, Grafana's `Value #<refId>` and `Trend #<refId>` field names, the column order, and one override per column, so each column name is written once. The macro has no keyed-table syntax yet, so the table is built with the typed builder and added through `panels:`.
+            // One row per route, one column per query. The keyed table owns the reference IDs, the join, Grafana's `Value #<refId>` and `Trend #<refId>` field names, the column order, and one override per column, so each column name is written once. Here we compose a builder through `panels:`. The README also shows the equivalent keyed table DSL.
             panels: [Table::new("Route performance")
                 .width(24)
                 .sort_by("p95", SortDirection::Descending)

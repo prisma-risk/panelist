@@ -252,15 +252,26 @@ fn stable_ids(dashboard: &Dashboard, errors: &mut Vec<ValidationError>) -> Vec<u
     ids
 }
 
+// Keep the bottom edge wider than the wire coordinate. A final panel may
+// start at u16::MAX. Only the next automatic placement is out of range.
 pub(crate) struct FlowLayout {
     x: u16,
-    y: u16,
+    y: u32,
     line_height: u16,
-    max_bottom: u16,
+    max_bottom: u32,
+}
+
+pub(super) fn coordinate(y: u32, title: &str) -> Result<u16, crate::ValidationErrors> {
+    u16::try_from(y).map_err(|_| {
+        crate::ValidationErrors(vec![ValidationError::LayoutOverflow {
+            title: title.to_owned(),
+            y,
+        }])
+    })
 }
 
 impl FlowLayout {
-    pub(crate) const fn new(y: u16) -> Self {
+    pub(crate) const fn new(y: u32) -> Self {
         Self {
             x: 0,
             y,
@@ -269,37 +280,43 @@ impl FlowLayout {
         }
     }
 
-    pub(crate) fn place(&mut self, panel: &Panel) -> GridPos {
+    pub(crate) fn place(&mut self, panel: &Panel) -> Result<GridPos, crate::ValidationErrors> {
         if let Some(explicit) = panel.grid_pos {
             self.max_bottom = self
                 .max_bottom
-                .max(explicit.y.saturating_add(explicit.height));
+                .max(u32::from(explicit.y) + u32::from(explicit.height));
             self.y = self.max_bottom;
             self.x = 0;
             self.line_height = 0;
-            return explicit;
+            return Ok(explicit);
         }
-
         let width = panel.layout_width();
-        if self.x > 0 && self.x.saturating_add(width) > 24 {
-            self.y = self.y.saturating_add(self.line_height);
-            self.x = 0;
-            self.line_height = 0;
+        if self.x + width > 24 {
+            self.next_line();
         }
-        let grid = GridPos::new(self.x, self.y, width, panel.height);
-        self.x = self.x.saturating_add(width);
+        let grid = GridPos::new(
+            self.x,
+            coordinate(self.y, &panel.title)?,
+            width,
+            panel.height,
+        );
+        self.x += width;
         self.line_height = self.line_height.max(panel.height);
-        self.max_bottom = self.max_bottom.max(self.y.saturating_add(self.line_height));
+        self.max_bottom = self.max_bottom.max(self.y + u32::from(self.line_height));
         if self.x == 24 {
-            self.y = self.y.saturating_add(self.line_height);
-            self.x = 0;
-            self.line_height = 0;
+            self.next_line();
         }
-        grid
+        Ok(grid)
     }
 
-    pub(crate) fn bottom(&self) -> u16 {
-        self.max_bottom.max(self.y.saturating_add(self.line_height))
+    fn next_line(&mut self) {
+        self.y += u32::from(self.line_height);
+        self.x = 0;
+        self.line_height = 0;
+    }
+
+    pub(crate) fn bottom(&self) -> u32 {
+        self.max_bottom
     }
 }
 

@@ -57,7 +57,7 @@ pub(crate) fn resolve(dashboard: &Dashboard) -> Result<ResolvedDashboard<'_>, Va
     for item in &dashboard.items {
         match item {
             DashboardItem::Panel(panel) => {
-                let grid = top_level_flow.place(panel);
+                let grid = top_level_flow.place(panel)?;
                 items.push(ResolvedItem::Panel(resolve_panel(
                     panel,
                     next_id(),
@@ -70,18 +70,19 @@ pub(crate) fn resolve(dashboard: &Dashboard) -> Result<ResolvedDashboard<'_>, Va
             }
             DashboardItem::Row(row) => {
                 current_y = top_level_flow.bottom().max(current_y);
-                let row_y = current_y;
+                let row_y = super::layout::coordinate(current_y, &row.title)?;
+                let content_y = current_y + 1;
                 let row_id = next_id();
                 let membership = PanelRow {
                     title: &row.title,
                     id: row_id,
                     collapsed: row.collapsed,
                 };
-                let mut row_flow = FlowLayout::new(row_y.saturating_add(1));
+                let mut row_flow = FlowLayout::new(content_y);
                 let mut panels = Vec::with_capacity(row.panels.len());
 
                 for panel in &row.panels {
-                    let grid = row_flow.place(panel);
+                    let grid = row_flow.place(panel)?;
                     panels.push(resolve_panel(
                         panel,
                         next_id(),
@@ -94,9 +95,9 @@ pub(crate) fn resolve(dashboard: &Dashboard) -> Result<ResolvedDashboard<'_>, Va
 
                 // A collapsed row only occupies its header; its panels reappear below it when expanded.
                 current_y = if row.collapsed {
-                    row_y.saturating_add(1)
+                    content_y
                 } else {
-                    row_flow.bottom().max(row_y.saturating_add(1))
+                    row_flow.bottom().max(content_y)
                 };
                 top_level_flow = FlowLayout::new(current_y);
 
