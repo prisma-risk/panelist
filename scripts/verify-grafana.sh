@@ -35,17 +35,17 @@ TARGETS=(
   "13.0.2=${GOLDEN_ROOT}"
 )
 
-GOLDEN_NAMES=(
-  "basic.json"
-  "route_performance.json"
-  "stable_ids.json"
-  "panel_features.json"
-)
+# The Rust golden test checks that each directory exactly matches its case list.
+GOLDEN_NAMES=()
+for file in "${GOLDEN_ROOT}"/*.json; do
+  [ -f "${file}" ] || { echo "No golden dashboards found" >&2; exit 1; }
+  GOLDEN_NAMES+=("${file##*/}")
+done
 
 # Override these to run beside another Grafana, or another run of this script.
-CONTAINER_NAME="${VERIFY_GRAFANA_CONTAINER:-panelist-verify-grafana}"
+CONTAINER_NAME="${VERIFY_GRAFANA_CONTAINER:-panelist-verify-grafana-$$}"
 GRAFANA_PORT="${VERIFY_GRAFANA_PORT:-3000}"
-BASE_URL="http://localhost:${GRAFANA_PORT}"
+BASE_URL="http://127.0.0.1:${GRAFANA_PORT}"
 HEALTH_TIMEOUT_SECONDS=90
 HEALTH_POLL_INTERVAL_SECONDS=2
 
@@ -76,7 +76,7 @@ boot_grafana() {
   docker rm -f "${CONTAINER_NAME}" >/dev/null 2>&1 || true
   docker run -d \
     --name "${CONTAINER_NAME}" \
-    -p "${GRAFANA_PORT}:3000" \
+    -p "127.0.0.1:${GRAFANA_PORT}:3000" \
     -e GF_AUTH_ANONYMOUS_ENABLED=true \
     -e GF_AUTH_ANONYMOUS_ORG_ROLE=Admin \
     "${image}" >/dev/null
@@ -328,6 +328,9 @@ for target in "${TARGETS[@]}"; do
       overall_status=1
     fi
   done
+  if [ "${VERIFY_BROWSER:-0}" = "1" ]; then
+    node "${SCRIPT_DIR}/verify-controls.cjs" "${BASE_URL}"
+  fi
 done
 
 if [ "${verified}" -eq 0 ]; then

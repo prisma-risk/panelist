@@ -23,6 +23,19 @@
 
 use crate::{DataSource, Query};
 
+/// How a variable appears on the dashboard. URL synchronization is independent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
+pub enum VariableVisibility {
+    /// Display the label and selector.
+    #[default]
+    Visible,
+    /// Display just the selector.
+    ValueOnly,
+    /// Hide the whole control while keeping the variable available to queries.
+    Hidden,
+}
+
 /// When Grafana should refresh a query variable.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum VariableRefresh {
@@ -137,7 +150,7 @@ pub struct DataSourceVariable {
     pub(crate) current: Option<VariableSelection>,
     pub(crate) regex: String,
     pub(crate) refresh: VariableRefresh,
-    pub(crate) hidden: bool,
+    pub(crate) visibility: VariableVisibility,
     pub(crate) skip_url_sync: bool,
     /// Problems `VariableBuilder` found while producing this variable.
     /// Never serialized; validation reports them.
@@ -157,7 +170,7 @@ impl DataSourceVariable {
             current: None,
             regex: String::new(),
             refresh: VariableRefresh::OnDashboardLoad,
-            hidden: false,
+            visibility: VariableVisibility::Visible,
             skip_url_sync: false,
         }
     }
@@ -200,8 +213,18 @@ impl DataSourceVariable {
 
     /// Hides the variable control.
     #[must_use]
-    pub fn hidden(mut self, hidden: bool) -> Self {
-        self.hidden = hidden;
+    pub fn hidden(self, hidden: bool) -> Self {
+        self.visibility(if hidden {
+            VariableVisibility::Hidden
+        } else {
+            VariableVisibility::Visible
+        })
+    }
+
+    /// Sets how much of the variable control is visible. The last visibility setter wins.
+    #[must_use]
+    pub fn visibility(mut self, visibility: VariableVisibility) -> Self {
+        self.visibility = visibility;
         self
     }
 
@@ -228,7 +251,7 @@ pub struct QueryVariable {
     pub(crate) skip_url_sync: bool,
     pub(crate) regex: String,
     pub(crate) sort: VariableSort,
-    pub(crate) hidden: bool,
+    pub(crate) visibility: VariableVisibility,
     pub(crate) refresh: VariableRefresh,
     /// Problems `VariableBuilder` found while producing this variable.
     /// Never serialized; validation reports them.
@@ -253,7 +276,7 @@ impl QueryVariable {
             skip_url_sync: false,
             regex: String::new(),
             sort: VariableSort::AlphabeticalAscending,
-            hidden: false,
+            visibility: VariableVisibility::Visible,
             refresh: VariableRefresh::OnDashboardLoad,
         }
     }
@@ -338,8 +361,18 @@ impl QueryVariable {
 
     /// Hides the variable control.
     #[must_use]
-    pub fn hidden(mut self, hidden: bool) -> Self {
-        self.hidden = hidden;
+    pub fn hidden(self, hidden: bool) -> Self {
+        self.visibility(if hidden {
+            VariableVisibility::Hidden
+        } else {
+            VariableVisibility::Visible
+        })
+    }
+
+    /// Sets how much of the variable control is visible. The last visibility setter wins.
+    #[must_use]
+    pub fn visibility(mut self, visibility: VariableVisibility) -> Self {
+        self.visibility = visibility;
         self
     }
 
@@ -363,14 +396,15 @@ pub struct CustomVariable {
     pub(crate) all_value: Option<String>,
     pub(crate) allow_custom_value: bool,
     pub(crate) skip_url_sync: bool,
-    pub(crate) hidden: bool,
+    pub(crate) visibility: VariableVisibility,
     /// Problems `VariableBuilder` found while producing this variable.
     /// Never serialized; validation reports them.
     pub(crate) diagnostics: Vec<VariableDiagnostic>,
 }
 
 impl CustomVariable {
-    /// Creates a custom variable.
+    /// Creates a custom variable. Pass literal values, including any embedded commas.
+    /// Grafana interprets `label : value` as a pair and trims surrounding whitespace.
     #[must_use]
     pub fn new(
         name: impl Into<String>,
@@ -387,7 +421,7 @@ impl CustomVariable {
             all_value: None,
             allow_custom_value: false,
             skip_url_sync: false,
-            hidden: false,
+            visibility: VariableVisibility::Visible,
         }
     }
 
@@ -450,8 +484,18 @@ impl CustomVariable {
 
     /// Hides the variable control.
     #[must_use]
-    pub fn hidden(mut self, hidden: bool) -> Self {
-        self.hidden = hidden;
+    pub fn hidden(self, hidden: bool) -> Self {
+        self.visibility(if hidden {
+            VariableVisibility::Hidden
+        } else {
+            VariableVisibility::Visible
+        })
+    }
+
+    /// Sets how much of the variable control is visible. The last visibility setter wins.
+    #[must_use]
+    pub fn visibility(mut self, visibility: VariableVisibility) -> Self {
+        self.visibility = visibility;
         self
     }
 }
@@ -462,7 +506,7 @@ pub struct ConstantVariable {
     pub(crate) name: String,
     pub(crate) label: Option<String>,
     pub(crate) value: String,
-    pub(crate) hidden: bool,
+    pub(crate) visibility: VariableVisibility,
     /// Problems `VariableBuilder` found while producing this variable.
     /// Never serialized; validation reports them.
     pub(crate) diagnostics: Vec<VariableDiagnostic>,
@@ -477,7 +521,7 @@ impl ConstantVariable {
             name: name.into(),
             label: None,
             value: value.into(),
-            hidden: false,
+            visibility: VariableVisibility::Visible,
         }
     }
 
@@ -490,8 +534,18 @@ impl ConstantVariable {
 
     /// Hides the variable control.
     #[must_use]
-    pub fn hidden(mut self, hidden: bool) -> Self {
-        self.hidden = hidden;
+    pub fn hidden(self, hidden: bool) -> Self {
+        self.visibility(if hidden {
+            VariableVisibility::Hidden
+        } else {
+            VariableVisibility::Visible
+        })
+    }
+
+    /// Sets how much of the variable control is visible. The last visibility setter wins.
+    #[must_use]
+    pub fn visibility(mut self, visibility: VariableVisibility) -> Self {
+        self.visibility = visibility;
         self
     }
 }
@@ -560,7 +614,7 @@ pub struct VariableBuilder {
     datasource: Option<DataSource>,
     multi: bool,
     include_all: bool,
-    hidden: bool,
+    visibility: VariableVisibility,
     refresh: VariableRefresh,
     plugin: Option<String>,
     regex: Option<String>,
@@ -585,7 +639,7 @@ impl VariableBuilder {
             datasource: None,
             multi: false,
             include_all: false,
-            hidden: false,
+            visibility: VariableVisibility::Visible,
             refresh: VariableRefresh::OnDashboardLoad,
             plugin: None,
             regex: None,
@@ -655,8 +709,18 @@ impl VariableBuilder {
 
     /// Hides the variable.
     #[must_use]
-    pub fn hidden(mut self, hidden: bool) -> Self {
-        self.hidden = hidden;
+    pub fn hidden(self, hidden: bool) -> Self {
+        self.visibility(if hidden {
+            VariableVisibility::Hidden
+        } else {
+            VariableVisibility::Visible
+        })
+    }
+
+    /// Sets how much of the variable control is visible. The last visibility setter wins.
+    #[must_use]
+    pub fn visibility(mut self, visibility: VariableVisibility) -> Self {
+        self.visibility = visibility;
         self
     }
 
@@ -778,7 +842,7 @@ impl VariableBuilder {
                 all_value: None,
                 allow_custom_value: false,
                 skip_url_sync: false,
-                hidden: self.hidden,
+                visibility: self.visibility,
             });
         };
         for (ignored, _) in candidates {
@@ -829,7 +893,7 @@ impl VariableBuilder {
                 // alphabetical, and switching now would silently reorder the
                 // values in every existing dashboard.
                 sort: self.sort.unwrap_or(VariableSort::AlphabeticalAscending),
-                hidden: self.hidden,
+                visibility: self.visibility,
                 refresh: self.refresh,
             })),
             Selected::Plugin(plugin_id) => Variable::DataSource(DataSourceVariable {
@@ -840,7 +904,7 @@ impl VariableBuilder {
                 current,
                 regex: self.regex.unwrap_or_default(),
                 refresh: self.refresh,
-                hidden: self.hidden,
+                visibility: self.visibility,
                 skip_url_sync: self.skip_url_sync,
             }),
             Selected::Constant(value) => Variable::Constant(ConstantVariable {
@@ -848,7 +912,7 @@ impl VariableBuilder {
                 name: self.name,
                 label: self.label,
                 value,
-                hidden: self.hidden,
+                visibility: self.visibility,
             }),
             Selected::Custom(values) => Variable::Custom(CustomVariable {
                 diagnostics,
@@ -861,7 +925,7 @@ impl VariableBuilder {
                 all_value: self.all_value,
                 allow_custom_value: self.allow_custom_value,
                 skip_url_sync: self.skip_url_sync,
-                hidden: self.hidden,
+                visibility: self.visibility,
             }),
         }
     }

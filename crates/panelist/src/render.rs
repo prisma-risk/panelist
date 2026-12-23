@@ -59,7 +59,6 @@
 
 use std::{
     collections::{BTreeMap, HashMap},
-    ffi::OsString,
     fmt, fs, io,
     path::{Path, PathBuf},
 };
@@ -247,7 +246,6 @@ fn orphans(dir: &Path, files: &BTreeMap<String, String>) -> Result<Vec<PathBuf>,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
         Err(source) => return Err(io_error(dir, source)),
     };
-    let expected: Vec<OsString> = files.keys().map(OsString::from).collect();
     let mut orphans = Vec::new();
     for entry in entries {
         let entry = entry.map_err(|source| io_error(dir, source))?;
@@ -259,7 +257,13 @@ fn orphans(dir: &Path, files: &BTreeMap<String, String>) -> Result<Vec<PathBuf>,
         let is_json = path
             .extension()
             .is_some_and(|extension| extension == "json");
-        if is_file && is_json && !expected.contains(&entry.file_name()) {
+        if is_file
+            && is_json
+            && !entry
+                .file_name()
+                .to_str()
+                .is_some_and(|name| files.contains_key(name))
+        {
             orphans.push(path);
         }
     }

@@ -225,3 +225,50 @@ pub(crate) struct GrafanaOverrideProperty {
     pub(crate) id: String,
     pub(crate) value: Value,
 }
+
+// Cargo can unify serde_json/preserve_order into downstream builds. Struct
+// order and BTreeMap keys are already stable. Sort only the dynamic values,
+// including objects inside arrays, without changing Grafana's array order.
+impl NormalizedDashboard {
+    pub(super) fn sort_objects(&mut self) {
+        sort_map(&mut self.extra);
+        sort_map(&mut self.timepicker);
+        self.templating.list.iter_mut().for_each(sort_map);
+        self.annotations
+            .list
+            .iter_mut()
+            .for_each(Value::sort_all_objects);
+        self.panels.iter_mut().for_each(GrafanaPanel::sort_objects);
+    }
+}
+
+fn sort_map(map: &mut BTreeMap<String, Value>) {
+    map.values_mut().for_each(Value::sort_all_objects);
+}
+
+impl GrafanaPanel {
+    fn sort_objects(&mut self) {
+        sort_map(&mut self.extra);
+        if let Some(options) = &mut self.options {
+            sort_map(options);
+        }
+        for target in &mut self.targets {
+            sort_map(&mut target.extra);
+        }
+        if let Some(config) = &mut self.field_config {
+            sort_map(&mut config.defaults);
+            for item in &mut config.overrides {
+                if let Some(options) = &mut item.matcher.options {
+                    options.sort_all_objects();
+                }
+                for property in &mut item.properties {
+                    property.value.sort_all_objects();
+                }
+            }
+        }
+        self.transformations
+            .iter_mut()
+            .for_each(Value::sort_all_objects);
+        self.panels.iter_mut().for_each(Self::sort_objects);
+    }
+}

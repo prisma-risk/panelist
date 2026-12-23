@@ -33,7 +33,7 @@ use super::query::effective_ref_ids;
 use super::references::{is_grafana_global, is_plugin_macro, variable_references};
 use super::transform::rename_sources;
 
-pub(crate) fn validate(dashboard: &Dashboard) -> Result<(), ValidationErrors> {
+pub(crate) fn validate(dashboard: &Dashboard) -> Result<Vec<Vec<String>>, ValidationErrors> {
     let mut errors = Vec::new();
     if dashboard.title.trim().is_empty() {
         errors.push(ValidationError::MissingDashboardTitle);
@@ -125,6 +125,7 @@ pub(crate) fn validate(dashboard: &Dashboard) -> Result<(), ValidationErrors> {
     }
 
     let mut ids = HashSet::new();
+    let mut refs = Vec::new();
     for item in &dashboard.items {
         match item {
             DashboardItem::Row(row) => {
@@ -132,17 +133,28 @@ pub(crate) fn validate(dashboard: &Dashboard) -> Result<(), ValidationErrors> {
                     errors.push(ValidationError::MissingRowTitle);
                 }
                 for panel in &row.panels {
-                    validate_panel(panel, dashboard.datasource.as_ref(), &mut ids, &mut errors);
+                    refs.push(validate_panel(
+                        panel,
+                        dashboard.datasource.as_ref(),
+                        &mut ids,
+                        &mut errors,
+                    ));
                 }
             }
             DashboardItem::Panel(panel) => {
-                validate_panel(panel, dashboard.datasource.as_ref(), &mut ids, &mut errors);
+                refs.push(validate_panel(
+                    panel,
+                    dashboard.datasource.as_ref(),
+                    &mut ids,
+                    &mut errors,
+                ));
             }
         }
     }
     validate_variable_references(dashboard, &mut errors);
     super::validate_options::validate_options(dashboard, &mut errors);
-    ValidationErrors::from_vec(errors)
+    ValidationErrors::from_vec(errors)?;
+    Ok(refs)
 }
 
 /// Checks that every template-variable reference in a string Grafana
@@ -372,12 +384,12 @@ fn uid_problem(uid: &str) -> Option<&'static str> {
     }
 }
 
-pub(crate) fn validate_panel(
+fn validate_panel(
     panel: &Panel,
     default_datasource: Option<&DataSource>,
     ids: &mut HashSet<u32>,
     errors: &mut Vec<ValidationError>,
-) {
+) -> Vec<String> {
     if panel.title.trim().is_empty() {
         errors.push(ValidationError::MissingPanelTitle);
     }
@@ -418,7 +430,8 @@ pub(crate) fn validate_panel(
         });
     }
 
-    validate_queries(panel, default_datasource, errors);
+    let ordered = effective_ref_ids(&panel.queries);
+    validate_queries(panel, default_datasource, &ordered, errors);
 
     // One error per panel, however many threshold sets are wrong: the variant names the panel, not the set.
     let property_thresholds = panel
@@ -448,13 +461,16 @@ pub(crate) fn validate_panel(
         });
     }
 
-    let ref_ids: HashSet<String> = effective_ref_ids(&panel.queries).into_iter().collect();
+    if panel.transformations.is_empty() && panel.field_config.overrides.is_empty() {
+        return ordered;
+    }
+    let ref_ids: HashSet<&str> = ordered.iter().map(String::as_str).collect();
     for transformation in &panel.transformations {
         validate_transformation(panel, transformation, &ref_ids, errors);
     }
     for field_override in &panel.field_config.overrides {
         if let OverrideMatcher::QueryRefId(ref_id) = &field_override.matcher
-            && !ref_ids.contains(ref_id)
+            && !ref_ids.contains(ref_id.as_str())
         {
             errors.push(ValidationError::UnknownOverrideRefId {
                 panel: panel.title.clone(),
@@ -462,11 +478,13 @@ pub(crate) fn validate_panel(
             });
         }
     }
+    ordered
 }
 
 fn validate_queries(
     panel: &Panel,
     default_datasource: Option<&DataSource>,
+    ordered: &[String],
     errors: &mut Vec<ValidationError>,
 ) {
     // Grafana's mixed datasource only dispatches: `MixedDataSource.ts` drops every target whose own `datasource.uid` is `-- Mixed --`. A query on a mixed panel that inherits the panel's datasource would be dropped.
@@ -476,7 +494,7 @@ fn validate_queries(
         .or(default_datasource)
         .is_some_and(DataSource::is_mixed);
     let mut refs = HashSet::new();
-    for (query, ref_id) in panel.queries.iter().zip(effective_ref_ids(&panel.queries)) {
+    for (query, ref_id) in panel.queries.iter().zip(ordered) {
         // A raw query may leave the expression out, as non-expression datasources do, but then it has to say something through its extra keys. An expression that is set must not be blank.
         let missing_expression = match query.expression() {
             Some(expression) => expression.trim().is_empty(),
@@ -488,7 +506,7 @@ fn validate_queries(
             });
         }
         if let Some(explicit) = &query.options().ref_id
-            && !refs.insert(explicit.clone())
+            && !refs.insert(explicit)
         {
             errors.push(ValidationError::DuplicateQueryRefId {
                 panel: panel.title.clone(),
@@ -534,7 +552,7 @@ fn validate_queries(
         {
             errors.push(ValidationError::MissingMixedQueryDataSource {
                 panel: panel.title.clone(),
-                ref_id,
+                ref_id: ref_id.clone(),
             });
         }
     }
@@ -543,7 +561,7 @@ fn validate_queries(
 fn validate_transformation(
     panel: &Panel,
     transformation: &Transformation,
-    ref_ids: &HashSet<String>,
+    ref_ids: &HashSet<&str>,
     errors: &mut Vec<ValidationError>,
 ) {
     let mut referenced: Vec<&str> = Vec::new();
