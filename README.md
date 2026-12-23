@@ -807,7 +807,29 @@ fn main() -> ExitCode {
 }
 ```
 
-Each dashboard becomes `<uid>.json`: validated, pretty-printed JSON with a trailing newline. A dashboard without a UID, or two dashboards sharing one (ignoring case, for case-insensitive filesystems), is an error. `check_dir` never writes; it fails with a report listing every stale file, every missing file, and every orphaned `.json` file that no dashboard renders to anymore. `write_dir` removes the orphans, rewrites only files whose contents changed, and replaces each file atomically. Other files in the directory are left alone.
+Preview a change without touching the directory. The plan is sorted by file
+and marks a rename candidate only for a unique match apart from UID. With
+`PanelIds::Stable`, it distinguishes moves, query changes and datasource
+changes even inside collapsed rows. Positional IDs use conservative removals
+and additions. Review the JSON diff for full detail and keep `check_dir` as
+the byte-level CI check.
+
+```rust,no_run
+# use panelist::{Dashboard, DashboardSet};
+let set = DashboardSet::new().dashboard(Dashboard::new("Traffic").uid("traffic"));
+let plan = set.plan_dir("dashboards")?;
+println!("{plan}");
+# Ok::<(), panelist::render::RenderError>(())
+```
+
+`write_dir` checks all destinations, stages changed files in the same directory,
+then replaces files and finally prunes orphans. Preparation failures leave old
+files intact. Each rename is atomic. If a later rename fails, earlier replacements
+can remain and pruning is skipped. Use a single writer. For shared directories,
+`write_dir_keep_orphans` skips pruning. Plans and checks still assume exclusive
+ownership.
+
+Each dashboard becomes `<uid>.json`: validated, pretty-printed JSON with a trailing newline. A dashboard without a UID, or two dashboards sharing one (ignoring case, for case-insensitive filesystems), is an error. `check_dir` never writes; it fails with a report listing every stale file, every missing file, and every orphaned `.json` file that no dashboard renders to anymore. Unchanged files keep their modification times. Expected destinations must be regular files.
 
 ### Variable references
 
