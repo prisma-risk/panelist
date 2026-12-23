@@ -56,7 +56,7 @@ error: unknown variable refresh `onload`; did you mean `load`?
    |                      ^^^^^^
 
 error: unknown key `sortt` in a variable; did you mean `sort`?
-       keys accepted here: `query`, `values`, `value`, `plugin`, `label`, `default`, `datasource`, `multi`, `include_all`, `hidden`, `regex`, `all_value`, `allow_custom_value`, `skip_url_sync`, `sort`, `refresh`, `current`
+       keys accepted here: `query`, `values`, `value`, `plugin`, `label`, `default`, `datasource`, `multi`, `include_all`, `hidden`, `regex`, `all_value`, `allow_custom_value`, `skip_url_sync`, `visibility`, `sort`, `refresh`, `current`
   --> tests/ui/nested_unknown.rs:40:13
    |
 40 |             sortt: numerical_asc;

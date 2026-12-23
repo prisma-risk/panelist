@@ -212,6 +212,13 @@ let dashboard = dashboard! {
 # let _ = dashboard;
 ```
 
+Use `visibility: visible;` (default), `visibility: value_only;` or `visibility: hidden;`.
+The builder equivalent is `.visibility(VariableVisibility::ValueOnly)`.
+`hidden: true;` now hides the entire selector. Switch to `value_only` to keep
+the previous label-free dropdown. URL synchronization is independent.
+Pass literal commas in custom values such as `["north,west", "south"]`.
+Remove any manual backslash escaping used to work around earlier versions.
+
 Setting no selector, or more than one, is a validation error rather than a
 guess. So is an option the chosen kind has no Grafana key for.
 
@@ -856,7 +863,7 @@ let dashboard = Dashboard::new("Checkout").target(GrafanaTarget::V11_5);
 
 In `dashboard!`, write `target: v11_5;` or `target: v13;`.
 
-`make verify-grafana` round-trips every golden dashboard, rendered for each target, through that target's Grafana release and fails if Grafana drops or alters any property. For another release, pick the nearest older target and override the number with `.schema_version(N)`; that changes only the number.
+`make verify-grafana` round-trips every golden dashboard through each target release. CI also opens the variable fixture in Chrome, checks the hidden selector and comma-containing value, and changes the region to check interpolation. See [local verification](docs/schema-compatibility.md#verification-today). For another release, pick the nearest older target and override the number with `.schema_version(N)`; that changes only the number.
 
 The authoring model, layout/normalization pass, and Grafana serialization model
 are separate modules so a future V2 serializer can preserve the DSL and
@@ -891,7 +898,6 @@ screenshots from that stack, so an image cannot drift from its example.
 
 ## Roadmap
 
-- Wire `scripts/verify-grafana.sh` (`make verify-grafana`) into CI so every change is validated against a live Grafana for every target automatically. The check already round-trips every golden through Grafana 11.5.2 and 13.0.2 cleanly; it just isn't triggered on every push yet.
 - Add targets for the Grafana releases in between (11.6 through 12.1 use `schemaVersion` 41) once each has a verified golden round trip.
 - Add an opt-in Grafana V2 resource serializer and dynamic layouts.
 - Add more transformation types beyond the six modeled today (join, sort, organize, time-series-to-table, labels-to-fields, rename-by-regex).

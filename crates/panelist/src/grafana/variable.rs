@@ -25,7 +25,7 @@ use std::collections::BTreeMap;
 
 use serde_json::{Value, json};
 
-use crate::{DataSource, Variable};
+use crate::{DataSource, Variable, VariableVisibility};
 
 pub(crate) fn normalize_variable(
     variable: &Variable,
@@ -37,7 +37,7 @@ pub(crate) fn normalize_variable(
                 &variable.name,
                 "datasource",
                 variable.label.as_deref(),
-                variable.hidden,
+                variable.visibility,
                 variable.skip_url_sync,
             );
             output.insert("query".to_owned(), json!(variable.plugin_id));
@@ -55,7 +55,7 @@ pub(crate) fn normalize_variable(
                 &variable.name,
                 "query",
                 variable.label.as_deref(),
-                variable.hidden,
+                variable.visibility,
                 variable.skip_url_sync,
             );
             let expression = variable.query.expression().unwrap_or_default();
@@ -118,10 +118,24 @@ pub(crate) fn normalize_variable(
                 &variable.name,
                 "custom",
                 variable.label.as_deref(),
-                variable.hidden,
+                variable.visibility,
                 variable.skip_url_sync,
             );
-            output.insert("query".to_owned(), json!(variable.values.join(",")));
+            // Grafana rebuilds the choices from this string on dashboard load.
+            // Escape literal commas here only, leaving options and current intact.
+            let mut query = String::new();
+            for (index, value) in variable.values.iter().enumerate() {
+                if index > 0 {
+                    query.push(',');
+                }
+                for ch in value.chars() {
+                    if ch == ',' {
+                        query.push('\\');
+                    }
+                    query.push(ch);
+                }
+            }
+            output.insert("query".to_owned(), Value::String(query));
             output.insert("options".to_owned(), json!(options));
             output.insert("multi".to_owned(), json!(variable.multi));
             output.insert("includeAll".to_owned(), json!(variable.include_all));
@@ -138,7 +152,7 @@ pub(crate) fn normalize_variable(
                 &variable.name,
                 "constant",
                 variable.label.as_deref(),
-                variable.hidden,
+                variable.visibility,
                 false,
             );
             output.insert("query".to_owned(), json!(variable.value));
@@ -155,7 +169,7 @@ pub(crate) fn variable_base(
     name: &str,
     kind: &str,
     label: Option<&str>,
-    hidden: bool,
+    visibility: VariableVisibility,
     skip_url_sync: bool,
 ) -> BTreeMap<String, Value> {
     let mut output = BTreeMap::new();
@@ -164,7 +178,15 @@ pub(crate) fn variable_base(
     if let Some(label) = label {
         output.insert("label".to_owned(), json!(label));
     }
-    output.insert("hide".to_owned(), json!(u8::from(hidden)));
+    // Classic hide=1 hides only the label. The hidden setter hides the entire control.
+    output.insert(
+        "hide".to_owned(),
+        json!(match visibility {
+            VariableVisibility::Visible => 0,
+            VariableVisibility::ValueOnly => 1,
+            VariableVisibility::Hidden => 2,
+        }),
+    );
     output.insert("skipUrlSync".to_owned(), json!(skip_url_sync));
     output
 }
